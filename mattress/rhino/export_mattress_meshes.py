@@ -21,7 +21,9 @@ import Rhino.Geometry as rg
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "mattress_meshes")
-SIZES = [(800, 2000), (800, 2100), (900, 2000), (900, 2100), (1200, 2000), (1400, 2000)]
+ALL_SIZES = [(w * 10, l * 10) for w in (80, 90, 120, 140, 160, 180, 200) for l in (200, 210, 220)]
+DONE = [(800, 2000), (800, 2100), (900, 2000), (900, 2100), (1200, 2000), (1400, 2000)]   # al als GLB in de configurator
+SIZES = [sz for sz in ALL_SIZES if sz not in DONE] if not os.environ.get("MATTRESS_ALL") else ALL_SIZES
 MODELS = {"01": 260.0, "02": 220.0}
 OUTPUTS = {"mattress_geometry": "MB_Mattress", "mattress_side_geometry": "MB_Mattress_Side"}
 
