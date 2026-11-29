@@ -64,6 +64,9 @@ DEFAULT_CONFIG = {
     "drawers": False,
     "drawer_count": 2,           # 2 | 3
     "drawer_material": "steel",  # steel | wood
+    "drawers_front": True,       # lades aan de voorkant (y = 0)
+    "drawers_back": False,       # 2-persoonsbed (enkel bed >= 140 breed): ook lades aan de achterkant
+    "drawer_count_back": 2,      # 2 | 3 lades aan de achterkant
     "nightstands": False,
     "mattress": False,
     "mattress_model": "01",      # "01" (26cm) | "02" (22cm)
@@ -152,6 +155,12 @@ actual_gap = round((L_in - slat_count * slat_w) / float(slat_count + 1), 1)
 has_drawers = bool(cfg.get("drawers", False)) and concept in ("bunk", "cabin", "single")
 drawer_count = max(2, min(int(cfg.get("drawer_count", 2)), 3))
 drawer_material = str(cfg.get("drawer_material", "steel"))
+drawers_front = bool(cfg.get("drawers_front", True))
+drawer_count_back = max(2, min(int(cfg.get("drawer_count_back", 2)), 3))
+# Lades aan de achterkant alleen bij een vrijstaand 2-persoonsbed (enkel concept, >= 140 breed: middenpoot)
+drawers_back = bool(cfg.get("drawers_back", False)) and concept == "single" and W_mat >= 1400.0
+if has_drawers and not (drawers_front or drawers_back):
+    drawers_front = True
 has_nightstands = bool(cfg.get("nightstands", False))
 has_mattress = bool(cfg.get("mattress", False))
 mattress_model = str(cfg.get("mattress_model", "01"))
@@ -699,28 +708,51 @@ if concept == "single":
     head_post_top = z_top if has_canopy else (z_head if has_headboard else None)
     foot_post_top = z_top if has_canopy else None
 
-SINGLE_SPOT_MAX_ABOVE_MAT = 450.0   # leesspot max. 45 cm boven het matras (hemelbed: niet helemaal bovenin)
-SINGLE_SPOT_GAP = 70.0              # ruimte tussen bovenkant ambient-sleuf en de leesspot
+SINGLE_AMB_LEN = 230.0      # ambient-sleuf enkel bed: altijd even lang (laag bed met hoofdbord = hemelbed)
+SINGLE_AMB_START = 50.0     # start 5 cm boven het (hoogste) matras
+SINGLE_SPOT_GAP = 90.0      # leesspot op een staander: 9 cm boven de bovenkant van de ambient-sleuf
+SINGLE_SPOT_RAIL_OFF = 45.0 # leesspot op de hoofdbord-buis: net naast de verbinding (arm + 45 mm)
 
-def _single_spot_z(post_top):
-    """Leesspot op een staander van het enkele bed: zo HOOG mogelijk (net onder de bovenste knoop),
-    max. 45 cm boven het matras, zodat hij boven de ambient-sleuf zit en goed te gebruiken is om te lezen."""
+def _single_amb_range(post_top):
+    """Ambient-sleuf op een staander van het enkele bed: vaste lengte, start boven het matras,
+    eindigt onder de eerstvolgende knoop (bij een hoofdbord: de hoofdbord-knoop, ook bij het hemelbed)."""
     if post_top is None:
         return None
-    z_s = min(float(post_top) - arm_len - 40.0, z_mat_top + SINGLE_SPOT_MAX_ABOVE_MAT)
+    z0 = z_mat_top + SINGLE_AMB_START
+    z1 = min(z0 + SINGLE_AMB_LEN, float(post_top) - arm_len - 45.0)
+    return (round(z0, 1), round(z1, 1)) if z1 - z0 >= 120.0 else None
+
+# eerstvolgende knoop boven het matras op de hoofdeinde-staanders: hoofdbord-buis, anders de hemel
+head_node_z = z_head if has_headboard else head_post_top
+amb_head = _single_amb_range(head_node_z) if concept == "single" else None
+amb_foot = _single_amb_range(foot_post_top) if concept == "single" else None
+
+def _single_spot_z(post_top, amb):
+    """Leesspot op een staander (alleen zonder hoofdbord-buis): boven de ambient-sleuf, onder de bovenste knoop."""
+    if post_top is None:
+        return None
+    z_s = (amb[1] + SINGLE_SPOT_GAP) if amb is not None else (z_mat_top + 300.0)
+    z_s = min(z_s, float(post_top) - arm_len - 40.0)
     return round(z_s, 1) if z_s >= z_mat_top + 60.0 else None
 
 if concept == "single":
-    # Enkel bed: spots op BEIDE staanders van het hoofdeinde (x = L_c), schijnend over het matras (-X)
+    # Enkel bed, hoofdeinde (x = L_c): met hoofdbord zitten de leesspots OP de hoofdbord-buis, net naast de
+    # verbindingen (zo hoog mogelijk, nooit op de ambient-sleuf); zonder hoofdbord (alleen hemel) op de staanders, boven de sleuf.
     if light_head_low:
-        z_s = _single_spot_z(head_post_top)
-        if z_s is not None:
-            for y_p in (0.0, W_c):
-                reading_spots.append({"mount": [L_c, y_p, z_s], "dir": [-1.0, 0.0, 0.0], "in_wood": False})
+        if has_headboard and z_head is not None:
+            y_off = arm_len + SINGLE_SPOT_RAIL_OFF
+            for y_p in (y_off, W_c - y_off):
+                reading_spots.append({"mount": [L_c, round(y_p, 1), round(float(z_head), 1)], "dir": [-1.0, 0.0, 0.0],
+                                      "in_wood": False, "on": "headboard_rail"})
         else:
-            layout_warnings.append("Spots hoofdeinde: hoofdbord (min. ~86 cm) of hemelbed nodig om boven het matras te monteren")
+            z_s = _single_spot_z(head_post_top, amb_head)
+            if z_s is not None:
+                for y_p in (0.0, W_c):
+                    reading_spots.append({"mount": [L_c, y_p, z_s], "dir": [-1.0, 0.0, 0.0], "in_wood": False, "on": "post"})
+            else:
+                layout_warnings.append("Spots hoofdeinde: hoofdbord of hemelbed nodig om boven het matras te monteren")
     if light_foot_low:
-        z_s = _single_spot_z(foot_post_top)
+        z_s = _single_spot_z(foot_post_top, amb_foot)
         if z_s is not None:
             for y_p in (0.0, W_c):
                 reading_spots.append({"mount": [0.0, y_p, z_s], "dir": [1.0, 0.0, 0.0], "in_wood": False})
@@ -779,21 +811,15 @@ if has_ambient and is_cabin:
         ambient_slots.append({"axis": "Y", "in_wood": True, "x": round(L_c - 9.0, 1), "y0": y_w0, "y1": y_w1, "z": z_amb_low, "dir": [-1.0, 0.0, 0.0], "width": 12.0})
         ambient_slots.append({"axis": "Y", "in_wood": True, "x": round(L_c - 9.0, 1), "y0": y_w0, "y1": y_w1, "z": z_amb_up, "dir": [-1.0, 0.0, 0.0], "width": 12.0})
 elif has_ambient and concept == "single":
-    # Enkel bed: ambient-sleuf in BEIDE staanders van het hoofdeinde, aan de BEDKANT (-X, naar het matras toe);
-    # start altijd boven het matras en eindigt ONDER de leesspot (spot zit bovenaan, ambient eronder).
-    if head_post_top is not None:
-        z0 = z_mat_top + 50.0
-        z_cap = float(head_post_top) - arm_len - 45.0
-        z_sp = _single_spot_z(head_post_top)
-        if light_head_low and z_sp is not None:
-            z_cap = min(z_cap, z_sp - SINGLE_SPOT_GAP)
-        z1 = min(z0 + 380.0, z_cap)
-        if z1 - z0 >= 120.0:
-            for y_p in (0.0, W_c):
-                ambient_slots.append({"axis": "Z", "post": [L_c, y_p], "z0": round(z0, 1), "z1": round(z1, 1),
-                                      "dir": [-1.0, 0.0, 0.0], "width": slot_w})
-        else:
-            layout_warnings.append("Ambient: hoofdbord te laag voor een lichtsleuf boven het matras")
+    # Enkel bed: ambient-sleuf in BEIDE staanders van het hoofdeinde, aan de BEDKANT (-X, naar het matras toe).
+    # Vaste lengte (laag bed met hoofdbord en hemelbed zien er hetzelfde uit), start boven het matras,
+    # eindigt onder de hoofdbord-knoop; de leesspot zit nooit op de sleuf.
+    if amb_head is not None:
+        for y_p in (0.0, W_c):
+            ambient_slots.append({"axis": "Z", "post": [L_c, y_p], "z0": amb_head[0], "z1": amb_head[1],
+                                  "dir": [-1.0, 0.0, 0.0], "width": slot_w})
+    elif head_post_top is not None:
+        layout_warnings.append("Ambient: hoofdbord te laag voor een lichtsleuf boven het matras")
     else:
         layout_warnings.append("Ambient enkel bed: kies een hoofdbord of hemelbed")
 elif has_ambient and concept in ("bunk", "loft") and not p_back:
@@ -954,6 +980,9 @@ layout = {
         "drawers": has_drawers,
         "drawer_count": drawer_count,
         "drawer_material": drawer_material,
+        "drawers_front": drawers_front,
+        "drawers_back": drawers_back,
+        "drawer_count_back": drawer_count_back,
         "nightstands": has_nightstands,
         "mattress": has_mattress,
         "mattress_model": mattress_model,
@@ -2583,14 +2612,12 @@ addons = layout["addons"]
 drawer_breps = []
 if addons.get("drawers", False):
     drawer_mat = str(addons.get("drawer_material", "steel"))
-    n_dr = int(addons.get("drawer_count", 2))
     side_gap = 20.0     # exact 2cm clearance left & right to vertical corner posts
     top_gap = 20.0      # exact 2cm clearance to underside of lower bed rail
     between_gap = 14.0  # clean reveal between adjacent drawers
     z0 = 14.0 if drawer_mat == "steel" else 24.0  # low hidden caster clearance above floor
 
     total_w = L_in - 2.0 * side_gap
-    dr_w = (total_w - (n_dr - 1) * between_gap) / float(n_dr)
     dr_d = W_in - 24.0
     if bool(layout.get("center_support", False)):
         # middenpoot staat in het midden van het bed: lades lopen tot 2 cm voor de poot
@@ -2600,86 +2627,104 @@ if addons.get("drawers", False):
     y_front = -H + 6.0
     y_back = y_front + dr_d
 
-    for i in range(n_dr):
-        x0 = H + side_gap + i * (dr_w + between_gap)
-        x1 = x0 + dr_w
-        if drawer_mat == "steel":
-            # Folded sheet-steel open drawer box (packshot style: 3mm walls, full-width bent top lip handle, 4 low casters!)
-            t = 3.0
-            # Bottom plate
-            drawer_breps.append(rg.Box(rg.Plane.WorldXY,
-                rg.Interval(x0, x1), rg.Interval(y_front, y_back), rg.Interval(z0, z0 + t)).ToBrep())
-            # Left & right full-height side walls
-            drawer_breps.append(rg.Box(rg.Plane.WorldXY,
-                rg.Interval(x0, x0 + t), rg.Interval(y_front + 14.0, y_back), rg.Interval(z0, z_top_dr)).ToBrep())
-            drawer_breps.append(rg.Box(rg.Plane.WorldXY,
-                rg.Interval(x0, x0 + t), rg.Interval(y_front, y_front + 14.0), rg.Interval(z0, z_top_dr - 22.0)).ToBrep())
-            drawer_breps.append(rg.Box(rg.Plane.WorldXY,
-                rg.Interval(x1 - t, x1), rg.Interval(y_front + 14.0, y_back), rg.Interval(z0, z_top_dr)).ToBrep())
-            drawer_breps.append(rg.Box(rg.Plane.WorldXY,
-                rg.Interval(x1 - t, x1), rg.Interval(y_front, y_front + 14.0), rg.Interval(z0, z_top_dr - 22.0)).ToBrep())
-            # Back wall
-            drawer_breps.append(rg.Box(rg.Plane.WorldXY,
-                rg.Interval(x0 + t, x1 - t), rg.Interval(y_back - t, y_back), rg.Interval(z0 + t, z_top_dr)).ToBrep())
+    def _build_side(n_dr):
+        """Lades aan de voorkant (y = 0). De achterkant wordt hieruit gespiegeld rond het midden van het bed."""
+        side_breps = []
+        dr_w = (total_w - (n_dr - 1) * between_gap) / float(n_dr)
+        for i in range(n_dr):
+            x0 = H + side_gap + i * (dr_w + between_gap)
+            x1 = x0 + dr_w
+            if drawer_mat == "steel":
+                # Folded sheet-steel open drawer box (packshot style: 3mm walls, full-width bent top lip handle, 4 low casters!)
+                t = 3.0
+                # Bottom plate
+                side_breps.append(rg.Box(rg.Plane.WorldXY,
+                    rg.Interval(x0, x1), rg.Interval(y_front, y_back), rg.Interval(z0, z0 + t)).ToBrep())
+                # Left & right full-height side walls
+                side_breps.append(rg.Box(rg.Plane.WorldXY,
+                    rg.Interval(x0, x0 + t), rg.Interval(y_front + 14.0, y_back), rg.Interval(z0, z_top_dr)).ToBrep())
+                side_breps.append(rg.Box(rg.Plane.WorldXY,
+                    rg.Interval(x0, x0 + t), rg.Interval(y_front, y_front + 14.0), rg.Interval(z0, z_top_dr - 22.0)).ToBrep())
+                side_breps.append(rg.Box(rg.Plane.WorldXY,
+                    rg.Interval(x1 - t, x1), rg.Interval(y_front + 14.0, y_back), rg.Interval(z0, z_top_dr)).ToBrep())
+                side_breps.append(rg.Box(rg.Plane.WorldXY,
+                    rg.Interval(x1 - t, x1), rg.Interval(y_front, y_front + 14.0), rg.Interval(z0, z_top_dr - 22.0)).ToBrep())
+                # Back wall
+                side_breps.append(rg.Box(rg.Plane.WorldXY,
+                    rg.Interval(x0 + t, x1 - t), rg.Interval(y_back - t, y_back), rg.Interval(z0 + t, z_top_dr)).ToBrep())
 
-            # Iconic folded sheet-steel front panel with 45-deg shadow reveal & full-width protruding top grip lip!
-            z_bend1 = z_top_dr - 26.0
-            z_bend2 = z_top_dr - 12.0
-            z_lip_bot = z_top_dr - 6.0
-            y_rec = y_front + 13.0
-            y_lip = y_front - 3.0
-            pts = [
-                rg.Point3d(x0, y_front,      z0),
-                rg.Point3d(x0, y_front,      z_bend1),
-                rg.Point3d(x0, y_rec,        z_bend2),
-                rg.Point3d(x0, y_rec,        z_lip_bot),
-                rg.Point3d(x0, y_lip,        z_lip_bot),
-                rg.Point3d(x0, y_lip,        z_top_dr),
-                rg.Point3d(x0, y_rec + t,    z_top_dr),
-                rg.Point3d(x0, y_rec + t,    z_bend2 - 1.2),
-                rg.Point3d(x0, y_front + t,  z_bend1 - 1.2),
-                rg.Point3d(x0, y_front + t,  z0),
-                rg.Point3d(x0, y_front,      z0),
-            ]
-            pl_crv = rg.PolylineCurve(pts)
-            srf_f = rg.Surface.CreateExtrusion(pl_crv, rg.Vector3d(x1 - x0, 0.0, 0.0))
-            if srf_f is not None:
-                b_f = srf_f.ToBrep()
-                if b_f is not None:
-                    b_cap = b_f.CapPlanarHoles(0.01)
-                    drawer_breps.append(b_cap if b_cap is not None else b_f)
+                # Iconic folded sheet-steel front panel with 45-deg shadow reveal & full-width protruding top grip lip!
+                z_bend1 = z_top_dr - 26.0
+                z_bend2 = z_top_dr - 12.0
+                z_lip_bot = z_top_dr - 6.0
+                y_rec = y_front + 13.0
+                y_lip = y_front - 3.0
+                pts = [
+                    rg.Point3d(x0, y_front,      z0),
+                    rg.Point3d(x0, y_front,      z_bend1),
+                    rg.Point3d(x0, y_rec,        z_bend2),
+                    rg.Point3d(x0, y_rec,        z_lip_bot),
+                    rg.Point3d(x0, y_lip,        z_lip_bot),
+                    rg.Point3d(x0, y_lip,        z_top_dr),
+                    rg.Point3d(x0, y_rec + t,    z_top_dr),
+                    rg.Point3d(x0, y_rec + t,    z_bend2 - 1.2),
+                    rg.Point3d(x0, y_front + t,  z_bend1 - 1.2),
+                    rg.Point3d(x0, y_front + t,  z0),
+                    rg.Point3d(x0, y_front,      z0),
+                ]
+                pl_crv = rg.PolylineCurve(pts)
+                srf_f = rg.Surface.CreateExtrusion(pl_crv, rg.Vector3d(x1 - x0, 0.0, 0.0))
+                if srf_f is not None:
+                    b_f = srf_f.ToBrep()
+                    if b_f is not None:
+                        b_cap = b_f.CapPlanarHoles(0.01)
+                        side_breps.append(b_cap if b_cap is not None else b_f)
 
-            # 4 subtle low casters under the four corners (slightly peeking out at bottom like packshot)
-            w_r = 10.0
-            w_t = 12.0
-            for wx in (x0 + 38.0, x1 - 38.0):
-                for wy in (y_front + 42.0, y_back - 42.0):
-                    c_pl = rg.Plane(rg.Point3d(wx - w_t * 0.5, wy, w_r), rg.Vector3d.YAxis, rg.Vector3d.ZAxis)
-                    cyl = rg.Cylinder(rg.Circle(c_pl, w_r), w_t).ToBrep(True, True)
-                    if cyl is not None:
-                        drawer_breps.append(cyl)
-        else:
-            # Wooden drawer carcass + flush front plate with recessed finger-pull notch
-            bx = rg.Box(rg.Plane.WorldXY,
-                        rg.Interval(x0, x1),
-                        rg.Interval(H + 14.0, H + 14.0 + dr_d - 20.0),
-                        rg.Interval(z0, z0 + dr_h - 14.0)).ToBrep()
-            drawer_breps.append(bx)
-            fp = rg.Box(rg.Plane.WorldXY,
-                        rg.Interval(x0, x1),
-                        rg.Interval(-H + 6.0, H + 14.0),
-                        rg.Interval(z0, z0 + dr_h)).ToBrep()
-            slot_w = min(140.0, dr_w * 0.25)
-            cx_dr = (x0 + x1) * 0.5
-            slot = rg.Box(rg.Plane.WorldXY,
-                          rg.Interval(cx_dr - slot_w * 0.5, cx_dr + slot_w * 0.5),
-                          rg.Interval(-H, H + 18.0),
-                          rg.Interval(z0 + dr_h - 28.0, z0 + dr_h + 4.0)).ToBrep()
-            diff = rg.Brep.CreateBooleanDifference(fp, slot, 0.05)
-            if diff and len(diff) >= 1:
-                drawer_breps.extend(diff)
+                # 4 subtle low casters under the four corners (slightly peeking out at bottom like packshot)
+                w_r = 10.0
+                w_t = 12.0
+                for wx in (x0 + 38.0, x1 - 38.0):
+                    for wy in (y_front + 42.0, y_back - 42.0):
+                        c_pl = rg.Plane(rg.Point3d(wx - w_t * 0.5, wy, w_r), rg.Vector3d.YAxis, rg.Vector3d.ZAxis)
+                        cyl = rg.Cylinder(rg.Circle(c_pl, w_r), w_t).ToBrep(True, True)
+                        if cyl is not None:
+                            side_breps.append(cyl)
             else:
-                drawer_breps.append(fp)
+                # Wooden drawer carcass + flush front plate with recessed finger-pull notch
+                bx = rg.Box(rg.Plane.WorldXY,
+                            rg.Interval(x0, x1),
+                            rg.Interval(H + 14.0, H + 14.0 + dr_d - 20.0),
+                            rg.Interval(z0, z0 + dr_h - 14.0)).ToBrep()
+                side_breps.append(bx)
+                fp = rg.Box(rg.Plane.WorldXY,
+                            rg.Interval(x0, x1),
+                            rg.Interval(-H + 6.0, H + 14.0),
+                            rg.Interval(z0, z0 + dr_h)).ToBrep()
+                slot_w = min(140.0, dr_w * 0.25)
+                cx_dr = (x0 + x1) * 0.5
+                slot = rg.Box(rg.Plane.WorldXY,
+                              rg.Interval(cx_dr - slot_w * 0.5, cx_dr + slot_w * 0.5),
+                              rg.Interval(-H, H + 18.0),
+                              rg.Interval(z0 + dr_h - 28.0, z0 + dr_h + 4.0)).ToBrep()
+                diff = rg.Brep.CreateBooleanDifference(fp, slot, 0.05)
+                if diff and len(diff) >= 1:
+                    side_breps.extend(diff)
+                else:
+                    side_breps.append(fp)
+
+        return side_breps
+
+    # Lades per zijde: voorkant altijd (als lades aan staan), achterkant optioneel bij een 2-persoonsbed (middenpoot)
+    n_front = int(addons.get("drawer_count", 2)) if addons.get("drawers_front", True) else 0
+    n_back = int(addons.get("drawer_count_back", 0)) if addons.get("drawers_back", False) else 0
+    if n_front > 0:
+        drawer_breps.extend(_build_side(n_front))
+    if n_back > 0:
+        W_c_dr = W_in + S
+        mir = rg.Transform.Mirror(rg.Plane(rg.Point3d(0.0, W_c_dr * 0.5, 0.0), rg.Vector3d.YAxis))
+        for bb in _build_side(n_back):
+            bb.Transform(mir)
+            drawer_breps.append(bb)
 
 drawer_geometry = drawer_breps
 '''
@@ -3442,6 +3487,16 @@ root.innerHTML = `
       <button class="mb-btn" data-val="2">2 Lades</button>
       <button class="mb-btn" data-val="3">3 Lades</button>
     </div>
+    <div class="mb-sub" data-dbl-only="1">2-persoonsbed: lades per zijde</div>
+    <div class="mb-seg" data-group="drawers_front" data-dbl-only="1">
+      <button class="mb-btn" data-val="true">Voorkant: lades</button>
+      <button class="mb-btn" data-val="false">Voorkant: geen</button>
+    </div>
+    <div class="mb-seg" data-group="drawers_back_mode" data-dbl-only="1">
+      <button class="mb-btn" data-val="0">Achterkant: geen</button>
+      <button class="mb-btn" data-val="2">Achterkant: 2 lades</button>
+      <button class="mb-btn" data-val="3">Achterkant: 3 lades</button>
+    </div>
     <div class="mb-seg" data-group="drawer_material">
       <button class="mb-btn" data-val="steel">Lades: Staal</button>
       <button class="mb-btn" data-val="wood">Lades: Hout</button>
@@ -3518,7 +3573,8 @@ function renderState(s) {
   state = Object.assign({}, s || {});
   const blocked = getBlockedLights(state);
   const sz = String(state.size || '90x200').toLowerCase().split('x');
-  const virt = { size_w: sz[0], size_l: sz[1] };
+  const virt = { size_w: sz[0], size_l: sz[1], drawers_back_mode: state.drawers_back ? String(state.drawer_count_back || 2) : '0',
+                  drawers_front: String(state.drawers_front !== false) };
   root.querySelectorAll('[data-group]').forEach(grp => {
     const key = grp.dataset.group;
     grp.querySelectorAll('.mb-btn').forEach(btn => {
@@ -3529,6 +3585,8 @@ function renderState(s) {
   });
   const hbm = root.querySelector('[data-group="headboard_material"]');
   if (hbm) hbm.style.display = (state.concept === 'single' && state.headboard) ? '' : 'none';
+  const dbl = state.concept === 'single' && !!state.drawers && Number(sz[0]) >= 140;
+  root.querySelectorAll('[data-dbl-only]').forEach(el => { el.style.display = dbl ? '' : 'none'; });
   root.querySelectorAll('[data-swatches]').forEach(grp => {
     const key = grp.dataset.swatches;
     grp.querySelectorAll('.mb-sw').forEach(sw => {
@@ -3577,6 +3635,13 @@ function renderBom() {
 
 async function patch(updates) {
   updates = Object.assign({}, updates);
+  if ('drawers_back_mode' in updates) {
+    const n = Number(updates.drawers_back_mode);
+    delete updates.drawers_back_mode;
+    updates.drawers_back = n > 0;
+    if (n > 0) updates.drawer_count_back = n;
+  }
+  if ('drawers_front' in updates) updates.drawers_front = String(updates.drawers_front) === 'true';
   if ('size_w' in updates || 'size_l' in updates) {
     const cur = String(state.size || '90x200').toLowerCase().split('x');
     const w = updates.size_w !== undefined ? updates.size_w : cur[0];
