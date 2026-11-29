@@ -1079,7 +1079,9 @@ def build_spigot_brep(d_key):
       -> weerstandsmoment ~1,65x hoger dan de oude holle pen
     - Wortel-afschuining (1 mm) in de 0,5 mm reveal-naad: lagere spanningsconcentratie bij de overgang naar de arm
     - Crush ribs (2 per vlak) voor een spelingsvrije klemming in de stalen buis: geen 'wiebel' in het frame
-    - Gaten voor messing inserts (M6, Ø8,0 x 13,5 diep) of doorgaande M8 (Ø8,3), verder van de wortel af
+    - blind_tap: M6-TAPGATEN (Ø5,0 kerngat, zelf natappen) op alle 4 vlakken x 2 posities, tot in het kabelkanaal
+      (draadlengte ±10 mm); grub_lock: messing insert M6 (Ø8,0 x 13,5); through_bolt: doorgaand M8 (Ø8,3)
+    - Lasnaad-sleuf (6 x 1,2 mm) op alle 4 vlakken: de inwendige lasnaad van de buis mag aan elke kant zitten
     - 3,5 mm insteek-afschuining aan de punt"""
     u_vec, v_vec, n_vec = FACE_FRAMES[d_key]
     origin = rg.Point3d(n_vec[0]*arm_len, n_vec[1]*arm_len, n_vec[2]*arm_len)
@@ -1088,7 +1090,7 @@ def build_spigot_brep(d_key):
     z_ax = rg.Vector3d(*n_vec)
 
     h_out = max(4.0, H - wall - tol)
-    r_out = max(1.0, r_corner - wall)
+    r_out = max(3.0, min(r_corner, h_out * 0.4))  # pen-hoek >= max. binnenradius stalen koker (EN 10219 ~t..1,4t)
     chamfer = min(3.5, spigot_len * 0.14, h_out * 0.25)
     L_straight = max(5.0, spigot_len - chamfer)
     root_flare = min(1.0, max(0.0, wall - 1.0))  # past binnen de buiswand-zone van de reveal-naad
@@ -1125,14 +1127,31 @@ def build_spigot_brep(d_key):
         d_list = [joint_gap + min(30.0, max(14.0, (spigot_len - joint_gap) * 0.55))]
         r_hole, depth = 4.15, None   # Ø8,3 doorgaand voor M8
     else:
-        # blind_tap / grub_lock: messing heat-set insert M6 (Ø8,0 gat, 13,5 diep)
+        # blind_tap: M6-tapgat (Ø5,0 kerngat) tot in het kabelkanaal; grub_lock: messing insert M6 (Ø8,0 x 13,5)
         if spigot_len >= 50.0:
             d_list = [joint_gap + 22.0, joint_gap + 40.0]
         elif spigot_len >= 42.0:
             d_list = [joint_gap + 16.0, joint_gap + 34.0]
         else:
             d_list = [joint_gap + max(10.0, (spigot_len - joint_gap) * 0.5)]
-        r_hole, depth = 4.0, 13.5
+        if lock_mode == "grub_lock":
+            r_hole, depth = 4.0, 13.5
+        else:
+            r_hole = 2.5
+            depth = max(6.0, h_out - max(0.0, cable_channel * 0.5 - 1.0))
+    # Lasnaad-sleuf op alle 4 vlakken
+    if lock_mode != "through_bolt":
+        g_w, g_d = 6.0, 1.2
+        for ax_g, ax_t in ((y_ax, x_ax), (-y_ax, x_ax), (x_ax, y_ax), (-x_ax, y_ax)):
+            c_g = origin + z_ax * (joint_gap + 0.5) + ax_g * h_out
+            # vlak: x = breedte (ax_t), y = langs de pen (z_ax), normaal = ax_t x z_ax (= +/- ax_g)
+            pl_g2 = rg.Plane(c_g, ax_t, z_ax)
+            n_g = rg.Vector3d.CrossProduct(ax_t, z_ax)
+            z_int = rg.Interval(-g_d, 2.0) if (n_g * ax_g) > 0 else rg.Interval(-2.0, g_d)
+            box_g = rg.Box(pl_g2, rg.Interval(-g_w * 0.5, g_w * 0.5), rg.Interval(0.0, spigot_len + 1.0), z_int)
+            bb = box_g.ToBrep()
+            if bb is not None:
+                cutters.append(bb)
     for d_h in d_list:
         if d_h > L_straight - r_hole - 1.5:
             continue
@@ -1688,9 +1707,9 @@ def make_tube_lock_cutters(p1, p2, dvec, role, L_c_val):
         d_list = d_pair
         r_hole = 3.20  # Ø6.4mm: M6 stelschroef in messing insert
     else:
-        # blind_tap: Ø6.4mm clearance for DIN 7991 M6 countersunk bolt in messing insert
+        # blind_tap: Ø6,6 doorlaat (middel) voor M6-bout in het zelf getapte gat van de PPA-CF pen
         d_list = d_pair
-        r_hole = 3.20
+        r_hole = 3.30
 
     cutters = []
     # Check both tube ends: skip bottom end of a free-standing floor post (Z < 20mm)
@@ -3346,7 +3365,7 @@ root.innerHTML = `
       <span class="mb-val" data-out="node_explode"></span>
     </div>
     <div class="mb-seg" data-group="node_lock_mode">
-      <button class="mb-btn" data-val="blind_tap">Blind Tap M6</button>
+      <button class="mb-btn" data-val="blind_tap">M6 tapgat</button>
       <button class="mb-btn" data-val="through_bolt">Kruisbout M8</button>
       <button class="mb-btn" data-val="grub_lock">Stelschroef M6</button>
     </div>
