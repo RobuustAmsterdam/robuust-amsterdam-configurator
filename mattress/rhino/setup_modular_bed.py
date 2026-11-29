@@ -95,9 +95,9 @@ parts = size_str.lower().split("x")
 W_mat = float(parts[0]) * 10.0 if len(parts) == 2 else 900.0
 L_mat = float(parts[1]) * 10.0 if len(parts) == 2 else 2000.0
 S_pre = float(cfg.get("tube_size", 50.0))
-# Add 1x tube thickness (S) extra to both inner width and inner length so the plush mattress & bedding fit comfortably inside posts/panels
-W_in = W_mat + S_pre
-L_in = L_mat + S_pre
+# Binnenmaat = matrasmaat; buitenmaat frame = matras + 2x kokermaat (90x200 + 50 mm koker -> 100 x 210 cm, 40 mm -> 98 x 208 cm)
+W_in = W_mat
+L_in = L_mat
 
 has_headboard = bool(cfg.get("headboard", False)) and (concept == "single")
 headboard_h = max(700.0, min(float(cfg.get("headboard_height", 1050.0)), 1400.0))
