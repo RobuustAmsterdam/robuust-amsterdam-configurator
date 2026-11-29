@@ -699,11 +699,15 @@ if concept == "single":
     head_post_top = z_top if has_canopy else (z_head if has_headboard else None)
     foot_post_top = z_top if has_canopy else None
 
+SINGLE_SPOT_MAX_ABOVE_MAT = 450.0   # leesspot max. 45 cm boven het matras (hemelbed: niet helemaal bovenin)
+SINGLE_SPOT_GAP = 70.0              # ruimte tussen bovenkant ambient-sleuf en de leesspot
+
 def _single_spot_z(post_top):
-    """Spot-hoogte op een staander van het enkele bed: 10 cm boven het matras, maar altijd onder de bovenste knoop."""
+    """Leesspot op een staander van het enkele bed: zo HOOG mogelijk (net onder de bovenste knoop),
+    max. 45 cm boven het matras, zodat hij boven de ambient-sleuf zit en goed te gebruiken is om te lezen."""
     if post_top is None:
         return None
-    z_s = min(z_spot_low, float(post_top) - arm_len - 40.0)
+    z_s = min(float(post_top) - arm_len - 40.0, z_mat_top + SINGLE_SPOT_MAX_ABOVE_MAT)
     return round(z_s, 1) if z_s >= z_mat_top + 60.0 else None
 
 if concept == "single":
@@ -775,15 +779,19 @@ if has_ambient and is_cabin:
         ambient_slots.append({"axis": "Y", "in_wood": True, "x": round(L_c - 9.0, 1), "y0": y_w0, "y1": y_w1, "z": z_amb_low, "dir": [-1.0, 0.0, 0.0], "width": 12.0})
         ambient_slots.append({"axis": "Y", "in_wood": True, "x": round(L_c - 9.0, 1), "y0": y_w0, "y1": y_w1, "z": z_amb_up, "dir": [-1.0, 0.0, 0.0], "width": 12.0})
 elif has_ambient and concept == "single":
-    # Enkel bed: ambient-sleuf in BEIDE staanders van het hoofdeinde, aan de muurkant (+X) -> zachte wall-wash
-    # achter het hoofdbord; start altijd boven het matras en blijft onder de bovenste knoop.
+    # Enkel bed: ambient-sleuf in BEIDE staanders van het hoofdeinde, aan de BEDKANT (-X, naar het matras toe);
+    # start altijd boven het matras en eindigt ONDER de leesspot (spot zit bovenaan, ambient eronder).
     if head_post_top is not None:
         z0 = z_mat_top + 50.0
-        z1 = min(z0 + 380.0, float(head_post_top) - arm_len - 45.0)
+        z_cap = float(head_post_top) - arm_len - 45.0
+        z_sp = _single_spot_z(head_post_top)
+        if light_head_low and z_sp is not None:
+            z_cap = min(z_cap, z_sp - SINGLE_SPOT_GAP)
+        z1 = min(z0 + 380.0, z_cap)
         if z1 - z0 >= 120.0:
             for y_p in (0.0, W_c):
                 ambient_slots.append({"axis": "Z", "post": [L_c, y_p], "z0": round(z0, 1), "z1": round(z1, 1),
-                                      "dir": [1.0, 0.0, 0.0], "width": slot_w})
+                                      "dir": [-1.0, 0.0, 0.0], "width": slot_w})
         else:
             layout_warnings.append("Ambient: hoofdbord te laag voor een lichtsleuf boven het matras")
     else:
