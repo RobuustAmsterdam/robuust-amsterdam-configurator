@@ -26,6 +26,21 @@ MODELS = {"01": 260.0, "02": 220.0}
 OUTPUTS = {"mattress_geometry": "MB_Mattress", "mattress_side_geometry": "MB_Mattress_Side"}
 
 
+def classify(b, mat, L, W, h):
+    """Witte delen opsplitsen: stiksels (koordjes r 2,4 op het topvlak), piping (randkoord + greepstrips) en de rest."""
+    if mat != "MB_Mattress":
+        return mat
+    bb = b.GetBoundingBox(True)
+    dx, dy, dz = bb.Max.X - bb.Min.X, bb.Max.Y - bb.Min.Y, bb.Max.Z - bb.Min.Z
+    if 4.0 <= dz <= 6.0 and bb.Min.Z > h - 15.0:
+        return "MB_Mattress_Stitch"
+    if 9.5 <= dz <= 12.5 and dx > 0.5 * L:
+        return "MB_Mattress_Piping"
+    if dz > 60.0 and (5.0 <= dx <= 7.0 or 5.0 <= dy <= 7.0):
+        return "MB_Mattress_Piping"
+    return mat
+
+
 def sources():
     text = open(os.path.join(HERE, "setup_modular_bed.py"), "r", encoding="utf-8").read()
     return {n: re.search(n + r" = r'''(.*?)'''", text, re.S).group(1) for n in ("MATTRESS_SOURCE", "MATTRESS_SIDE_SOURCE")}
@@ -64,10 +79,11 @@ def main():
                 except Exception:
                     report.append("%dx%d %s %s FOUT %s" % (W, L, model, name, traceback.format_exc(limit=2)))
                     continue
-                for out, mat in OUTPUTS.items():
+                for out, mat0 in OUTPUTS.items():
                     for b in g.get(out, []) or []:
                         b = b.DuplicateBrep() if hasattr(b, "DuplicateBrep") else b
                         b.Translate(rg.Vector3d(-S * 0.5, -S * 0.5, 0.0))  # matras-hoek op de oorsprong
+                        mat = classify(b, mat0, float(L), float(W), mh)
                         ms = rg.Mesh.CreateFromBrep(b, mp)
                         if not ms:
                             continue

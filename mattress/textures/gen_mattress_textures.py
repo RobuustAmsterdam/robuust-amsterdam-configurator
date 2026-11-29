@@ -23,28 +23,28 @@ yy,xx=np.mgrid[0:N,0:N].astype(float)
 # 1. topvlak: zacht gebreid wit met fijne perforatie-gaatjes in steenverband (tegel 24 mm, pitch 3 mm)
 p=N/8; row=np.floor(yy/(p/2)); xo=xx+(row%2)*p/2
 u=(xo%p)/p-0.5; v=(yy%(p/2))/(p/2)-0.5
-r=np.sqrt((u/0.075)**2+(v/0.15)**2)
-hole=np.clip(1.4-r,0,1)**1.5
+r=np.sqrt((u/0.10)**2+(v/0.20)**2)
+hole=np.clip(1.6-r*1.1,0,1)**1.2
 knit=pnoise(N,2.2)*0.5+pnoise(N,7)*0.3+pnoise(N,60)*0.2
 h=1-hole*0.9+knit*0.12; h=blur(h,0.9)
-base=hexcol('F3F1EC'); dk=hexcol('8E877C')
-col=base[None,None,:]*(1-hole[...,None]*0.4)+dk[None,None,:]*hole[...,None]*0.4
+base=hexcol('F1EEE7'); dk=hexcol('7A7266')
+col=base[None,None,:]*(1-hole[...,None]*0.75)+dk[None,None,:]*hole[...,None]*0.75
 col*=(0.975+0.04*knit)[...,None]
-save('mb_top_knit',col,h,7)
+save('mb_top_knit',col,h,10)
 
 # 2. zijband: diagonale pique-ribbels met rijen kleine gaatjes (tegel 30 mm), grijs
-q=N/16
+q=N/10
 t=((xx+yy)%q)/q
 s=((xx-yy)%(q/2))/(q/2)
 rib=np.sin(t*2*np.pi)*0.5+0.5
-holes=np.clip(1.3-np.sqrt(((t-0.5)/0.09)**2+((s-0.5)/0.22)**2),0,1)
+holes=np.clip(1.3-np.sqrt(((t-0.5)/0.11)**2+((s-0.5)/0.24)**2),0,1)
 knit=pnoise(N,2)*0.6+pnoise(N,40)*0.4
 h=rib*0.6-holes*0.8+knit*0.15; h=blur(h,1.0)
-base=hexcol('5C636B'); lt=hexcol('79818A'); dk=hexcol('3C4148')
+base=hexcol('4F5A6E'); lt=hexcol('74809A'); dk=hexcol('323A4A')
 col=base[None,None,:]*(1-rib[...,None]*0.5)+lt[None,None,:]*rib[...,None]*0.5
 col=col*(1-holes[...,None]*0.6)+dk[None,None,:]*holes[...,None]*0.6
 col*=(0.95+0.08*knit)[...,None]
-save('mb_side_3dknit',col,h,8)
+save('mb_side_3dknit',col,h,10)
 
 # 3. piping: gedraaid koord (tegel 8 mm)
 t=((xx*1.0+yy*1.6)%64)/64; tw=np.sin(t*2*np.pi); tw=np.sign(tw)*np.abs(tw)**0.6*0.5+0.5

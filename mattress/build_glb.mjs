@@ -6,7 +6,7 @@ import { MeshoptSimplifier, MeshoptEncoder } from 'meshoptimizer';
 await MeshoptSimplifier.ready; await MeshoptEncoder.ready;
 const src='/mnt/user-data/uploads/threejs-export/mattress_meshes', out='/home/claude/glb/out';
 fs.mkdirSync(out,{recursive:true});
-const COLORS={MB_Mattress:[0.905,0.9,0.87],MB_Mattress_Side:[0.105,0.12,0.145]}; // linear approx #F4F3EE / #5C636B
+const COLORS={MB_Mattress:[0.88,0.86,0.82],MB_Mattress_Side:[0.08,0.1,0.15],MB_Mattress_Stitch:[0.7,0.67,0.62],MB_Mattress_Piping:[0.9,0.89,0.86]};
 for (const f of fs.readdirSync(src).filter(x=>x.endsWith('.json')).sort()){
   const d=JSON.parse(fs.readFileSync(`${src}/${f}`));
   const doc=new Document(); const buf=doc.createBuffer(); const scene=doc.createScene('mattress');
@@ -21,7 +21,7 @@ for (const f of fs.readdirSync(src).filter(x=>x.endsWith('.json')).sort()){
       .setAttribute('NORMAL',doc.createAccessor().setType('VEC3').setArray(n).setBuffer(buf))
       .setAttribute('TEXCOORD_0',doc.createAccessor().setType('VEC2').setArray(uv).setBuffer(buf))
       .setIndices(doc.createAccessor().setType('SCALAR').setArray(idx).setBuffer(buf))
-      .setMaterial(doc.createMaterial(mat).setBaseColorFactor([...COLORS[mat],1]).setRoughnessFactor(mat==='MB_Mattress'?0.86:0.92).setMetallicFactor(0));
+      .setMaterial(doc.createMaterial(mat).setBaseColorFactor([...COLORS[mat],1]).setRoughnessFactor(0.9).setMetallicFactor(0));
     const mesh=doc.createMesh(mat).addPrimitive(prim);
     scene.addChild(doc.createNode(mat).setMesh(mesh));
   }

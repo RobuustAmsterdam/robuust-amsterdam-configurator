@@ -17,11 +17,11 @@ TEX = os.path.join(HERE, "textures")
 
 # naam: kleur, ruwheid, sheen, textuur, tegelmaat (mm) — tegelmaat = box-mapping in Rhino én schaal in KeyShot
 SPEC = {
-    "MB_Mattress":        {"color": "#F2F0EA", "rough": 0.92, "sheen": 0.65, "tex": "mb_top_knit",     "tile": 24.0},
+    "MB_Mattress":        {"color": "#F2F0EA", "rough": 0.92, "sheen": 0.65, "tex": "mb_top_knit",     "tile": 40.0},
     "MB_Mattress_Piping": {"color": "#F5F3EE", "rough": 0.70, "sheen": 0.40, "tex": "mb_piping_twist", "tile": 8.0},
-    "MB_Mattress_Side":   {"color": "#5E646E", "rough": 0.95, "sheen": 0.55, "tex": "mb_side_3dknit",  "tile": 45.0},
+    "MB_Mattress_Side":   {"color": "#4F5A6E", "rough": 0.95, "sheen": 0.55, "tex": "mb_side_3dknit",  "tile": 60.0},
     "MB_Mattress_Strap":  {"color": "#5A5F67", "rough": 0.80, "sheen": 0.45, "tex": "mb_strap_twill",  "tile": 12.0},
-    "MB_Mattress_Logo":   {"color": "#9AA0A8", "rough": 0.90, "sheen": 0.55, "tex": None, "bump": "mb_side_3dknit", "tile": 45.0},
+    "MB_Mattress_Logo":   {"color": "#9AA0A8", "rough": 0.90, "sheen": 0.55, "tex": None, "bump": "mb_side_3dknit", "tile": 60.0},
     "MB_Mattress_Label":  {"color": "#C9A08C", "rough": 0.75, "sheen": 0.30, "tex": "mb_label_weave",  "tile": 6.0},
 }
 
