@@ -21,11 +21,14 @@ NODE_MATTRESS_SIDE_ID = "a1b2c3d4-bbbb-4000-8000-000000000011"
 
 DEFAULT_CONFIG = {
     "concept": "bunk",           # bunk | loft | cabin | single
-    "size": "90x200",            # 80x200 | 80x210 | 90x200 | 90x210 | 120x200 | 140x200
+    "size": "90x200",            # breedte 80|90|120|140|160|180|200 x lengte 200|210|220 (cm); >=140 breed -> middenligger + middenpoot
     "height": 2000,              # 2000 | 2450
     "lower_bed_height": 350,     # 200..550 mm (default 35 cm)
     "headboard": False,          # optional headboard on single/canopy bed (default off = clean platform)
     "headboard_height": 1050,    # 700..1400 mm floor-to-top (default 105 cm)
+    "headboard_material": "wood", # wood | steel (stalen plaat in framekleur)
+    "footbench": False,          # enkel bed: voetenbankje (frame loopt door aan voeteneinde + plaat ertussen)
+    "footbench_depth": 400,      # 300..600 mm (hart-op-hart)
     "canopy": False,             # optional canopy (hemelbed) frame on single bed
     "tube_shape": "square",      # square | round
     "tube_size": 50,             # 40 | 50 | 60
@@ -102,6 +105,15 @@ L_in = L_mat
 has_headboard = bool(cfg.get("headboard", False)) and (concept == "single")
 headboard_h = max(700.0, min(float(cfg.get("headboard_height", 1050.0)), 1400.0))
 has_canopy = bool(cfg.get("canopy", False)) and (concept == "single")
+headboard_mat = str(cfg.get("headboard_material", "wood"))
+if headboard_mat not in ("wood", "steel"):
+    headboard_mat = "wood"
+has_footbench = bool(cfg.get("footbench", False)) and (concept == "single")
+fb_depth = max(300.0, min(float(cfg.get("footbench_depth", 400.0)), 600.0))
+# Vanaf 140 cm breed: altijd een middenligger (binnenkoker) onder de lattenbodem + een middenpoot naar de vloer
+center_support = W_mat >= 1400.0
+# Hoofdeinde = kant van het matras-logo (x = L_c); voeteneinde = x = 0
+layout_warnings = []
 
 H_total = float(cfg.get("height", 2000.0))
 if H_total < 500.0:
@@ -156,6 +168,8 @@ has_ambient_upper_rail = bool(cfg.get("ambient_upper_rail", False))
 desk_mode = str(cfg.get("desk_mode", "none"))
 if desk_mode == "under" and concept != "loft":
     desk_mode = "side"
+if has_footbench and desk_mode == "side":
+    desk_mode = "none"  # voetenbankje en zij-bureau zitten allebei aan het voeteneinde
 # Strict mutual exclusion: double bed underneath is ONLY allowed in loft mode (no lower bunk!), always 90° perpendicular
 has_under_double = bool(cfg.get("under_double_bed", False)) and (concept == "loft")
 double_bed_angle = 90.0
@@ -220,8 +234,8 @@ for x in (0.0, L_c):
         if concept == "single":
             if has_canopy:
                 zt = z_top
-            elif has_headboard and x == 0.0:
-                zt = z_head
+            elif has_headboard and x == L_c:
+                zt = z_head  # hoofdbord aan het hoofdeinde (x = L_c, kant van het matras-logo)
             else:
                 zt = z_low  # clean platform height flush with slats (no footboard!)
         else:
@@ -243,13 +257,23 @@ if concept in ("bunk", "cabin", "single"):
     if concept == "single":
         if has_headboard:
             # Optional headboard top bar at 105cm floor-to-top (works standalone AND inside canopy!)
-            add_seg((0.0, 0.0, z_head), (0.0, W_c, z_head), "headboard")
+            add_seg((L_c, 0.0, z_head), (L_c, W_c, z_head), "headboard")
         if has_canopy:
             # Full 4-sided canopy (hemelbed) top perimeter at z_top (200 or 245cm)
             add_seg((0.0, 0.0, z_top), (L_c, 0.0, z_top), "canopy_rail")
             add_seg((0.0, W_c, z_top), (L_c, W_c, z_top), "canopy_rail")
             add_seg((0.0, 0.0, z_top), (0.0, W_c, z_top), "canopy_rail")
             add_seg((L_c, 0.0, z_top), (L_c, W_c, z_top), "canopy_rail")
+        if has_footbench:
+            # Voetenbankje: zijliggers lopen door aan het voeteneinde (x = 0 -> -fb_depth), plaat ertussen
+            xb = -fb_depth
+            add_seg((0.0, 0.0, z_low), (xb, 0.0, z_low), "bench_rail")
+            add_seg((0.0, W_c, z_low), (xb, W_c, z_low), "bench_rail")
+            add_seg((xb, 0.0, z_low), (xb, W_c, z_low), "bench_rail")
+            add_seg((xb, 0.0, z_foot), (xb, 0.0, z_low), "bench_post")
+            add_seg((xb, W_c, z_foot), (xb, W_c, z_low), "bench_post")
+            if floor_end_bars:
+                add_seg((xb, 0.0, z_foot), (xb, W_c, z_foot), "foot")
 else:
     # Loft bed: lower stability bars on left, back, right (front open!)
     # If diagonal double bed is placed underneath, keep the back & left lower bar clear at z_low so bed slides cleanly under!
@@ -284,6 +308,20 @@ if z_high is not None:
     add_seg((0.0, W_c, z_high), (L_c, W_c, z_high), "upper_rail")
     add_seg((0.0, 0.0, z_high), (0.0, W_c, z_high), "upper_rail")
     add_seg((L_c, 0.0, z_high), (L_c, W_c, z_high), "upper_rail")
+
+# 4b. Middenligger + middenpoot vanaf 140 cm breed (op elk bed-niveau; poot alleen onder het onderste bed)
+deck_levels = []
+if concept in ("bunk", "cabin", "single"):
+    deck_levels.append(z_low)
+if z_high is not None:
+    deck_levels.append(float(z_high))
+if center_support:
+    y_mid = round(W_c * 0.5, 2)
+    for zd in deck_levels:
+        x_start = -fb_depth if (has_footbench and zd == z_low) else 0.0
+        add_seg((x_start, y_mid, zd), (L_c, y_mid, zd), "center_rail")
+    if concept in ("bunk", "cabin", "single"):
+        add_seg((round(L_c * 0.5, 2), y_mid, 0.0), (round(L_c * 0.5, 2), y_mid, z_low), "center_leg")
 
 # 5. Top roof perimeter (for cabin or standard top guardrail ends/back)
 if concept == "cabin":
@@ -617,7 +655,8 @@ for p1, p2 in welded_rungs:
 
 # Slats count (1 deck for loft/single, 2 decks for bunk/cabin + integrated slats on 140x200 under-bed!)
 num_decks = 2 if concept in ("bunk", "cabin") else 1
-total_slats = slat_count * num_decks + (db_info["slat_count"] if db_info is not None else 0)
+slat_pieces = 2 if center_support else 1   # breed bed: latten in twee helften op de middenligger
+total_slats = slat_count * num_decks * slat_pieces + (db_info["slat_count"] if db_info is not None else 0)
 
 # Sheet material area (m2)
 sheet_area_m2 = 0.0
@@ -648,26 +687,60 @@ reading_spots = []
 # (In cabin mode: upper cabin lights are recessed into the wood roof panel and lower cabin lights into the wood side/back panels!
 #  In non-cabin modes: lights mount into the steel tubes, blocked only if a panel covers that tube face.)
 is_cabin = (concept == "cabin")
-left_blocks_low = (p_left or has_headboard) and not is_cabin
-left_blocks_high = p_left and not is_cabin
-if light_head_low and concept in ("bunk", "cabin", "single") and not left_blocks_low:
-    if is_cabin and p_left:
-        reading_spots.append({"mount": [9.0, round(W_c * 0.52, 1), z_spot_low], "dir": [1.0, 0.0, 0.0], "in_wood": True})
-    else:
-        reading_spots.append({"mount": [0.0, W_c, z_spot_low], "dir": [0.0, -1.0, 0.0], "in_wood": False})
-if light_head_high and z_high is not None and z_spot_high is not None and not left_blocks_high:
-    if is_cabin and p_roof:
-        # Recessed into wood roof panel of upper cabin, shining downward
-        reading_spots.append({"mount": [320.0, round(W_c * 0.5, 1), round(z_top - 9.0, 1)], "dir": [0.0, 0.0, -1.0], "in_wood": True})
-    elif is_cabin and p_left:
-        reading_spots.append({"mount": [9.0, round(W_c * 0.52, 1), z_spot_high], "dir": [1.0, 0.0, 0.0], "in_wood": True})
-    else:
-        reading_spots.append({"mount": [0.0, W_c, z_spot_high], "dir": [0.0, -1.0, 0.0], "in_wood": False})
-if light_foot_low and concept in ("bunk", "cabin", "single") and (is_cabin or not p_right):
-    if is_cabin and p_right:
-        reading_spots.append({"mount": [round(L_c - 9.0, 1), round(W_c * 0.52, 1), z_spot_low], "dir": [-1.0, 0.0, 0.0], "in_wood": True})
-    elif not p_right:
-        reading_spots.append({"mount": [L_c, W_c, z_spot_low], "dir": [0.0, -1.0, 0.0], "in_wood": False})
+# Hoofdeinde = x = L_c (zijwand R), voeteneinde = x = 0 (zijwand L)
+head_blocks_low = p_right and not is_cabin
+head_blocks_high = p_right and not is_cabin
+foot_blocks_low = p_left and not is_cabin
+# Bovenkant matras (altijd rekenen met de hoogste matras, zodat spots/ambient nooit verspringen of achter het matras komen)
+z_mat_top = z_low + S * 0.5 + MATTRESS_MAX_H
+head_post_top = None
+foot_post_top = None
+if concept == "single":
+    head_post_top = z_top if has_canopy else (z_head if has_headboard else None)
+    foot_post_top = z_top if has_canopy else None
+
+def _single_spot_z(post_top):
+    """Spot-hoogte op een staander van het enkele bed: 10 cm boven het matras, maar altijd onder de bovenste knoop."""
+    if post_top is None:
+        return None
+    z_s = min(z_spot_low, float(post_top) - arm_len - 40.0)
+    return round(z_s, 1) if z_s >= z_mat_top + 60.0 else None
+
+if concept == "single":
+    # Enkel bed: spots op BEIDE staanders van het hoofdeinde (x = L_c), schijnend over het matras (-X)
+    if light_head_low:
+        z_s = _single_spot_z(head_post_top)
+        if z_s is not None:
+            for y_p in (0.0, W_c):
+                reading_spots.append({"mount": [L_c, y_p, z_s], "dir": [-1.0, 0.0, 0.0], "in_wood": False})
+        else:
+            layout_warnings.append("Spots hoofdeinde: hoofdbord (min. ~86 cm) of hemelbed nodig om boven het matras te monteren")
+    if light_foot_low:
+        z_s = _single_spot_z(foot_post_top)
+        if z_s is not None:
+            for y_p in (0.0, W_c):
+                reading_spots.append({"mount": [0.0, y_p, z_s], "dir": [1.0, 0.0, 0.0], "in_wood": False})
+        else:
+            layout_warnings.append("Spots voeteneinde: alleen mogelijk met hemelbed")
+else:
+    if light_head_low and concept in ("bunk", "cabin") and not head_blocks_low:
+        if is_cabin and p_right:
+            reading_spots.append({"mount": [round(L_c - 9.0, 1), round(W_c * 0.52, 1), z_spot_low], "dir": [-1.0, 0.0, 0.0], "in_wood": True})
+        else:
+            reading_spots.append({"mount": [L_c, W_c, z_spot_low], "dir": [0.0, -1.0, 0.0], "in_wood": False})
+    if light_head_high and z_high is not None and z_spot_high is not None and not head_blocks_high:
+        if is_cabin and p_roof:
+            # Recessed into wood roof panel of upper cabin, shining downward
+            reading_spots.append({"mount": [round(L_c - 320.0, 1), round(W_c * 0.5, 1), round(z_top - 9.0, 1)], "dir": [0.0, 0.0, -1.0], "in_wood": True})
+        elif is_cabin and p_right:
+            reading_spots.append({"mount": [round(L_c - 9.0, 1), round(W_c * 0.52, 1), z_spot_high], "dir": [-1.0, 0.0, 0.0], "in_wood": True})
+        else:
+            reading_spots.append({"mount": [L_c, W_c, z_spot_high], "dir": [0.0, -1.0, 0.0], "in_wood": False})
+    if light_foot_low and concept in ("bunk", "cabin") and not foot_blocks_low:
+        if is_cabin and p_left:
+            reading_spots.append({"mount": [9.0, round(W_c * 0.52, 1), z_spot_low], "dir": [1.0, 0.0, 0.0], "in_wood": True})
+        else:
+            reading_spots.append({"mount": [0.0, W_c, z_spot_low], "dir": [0.0, -1.0, 0.0], "in_wood": False})
 if light_desk and desk_mode == "side":
     reading_spots.append({"mount": [0.0, W_c, 740.0 + 440.0], "dir": [-1.0, 0.0, 0.0], "in_wood": False})
 elif light_desk and desk_mode == "under" and not p_left:
@@ -701,7 +774,21 @@ if has_ambient and is_cabin:
     if p_right:
         ambient_slots.append({"axis": "Y", "in_wood": True, "x": round(L_c - 9.0, 1), "y0": y_w0, "y1": y_w1, "z": z_amb_low, "dir": [-1.0, 0.0, 0.0], "width": 12.0})
         ambient_slots.append({"axis": "Y", "in_wood": True, "x": round(L_c - 9.0, 1), "y0": y_w0, "y1": y_w1, "z": z_amb_up, "dir": [-1.0, 0.0, 0.0], "width": 12.0})
-elif has_ambient and (concept in ("bunk", "loft") or has_canopy) and not p_back:
+elif has_ambient and concept == "single":
+    # Enkel bed: ambient-sleuf in BEIDE staanders van het hoofdeinde, aan de muurkant (+X) -> zachte wall-wash
+    # achter het hoofdbord; start altijd boven het matras en blijft onder de bovenste knoop.
+    if head_post_top is not None:
+        z0 = z_mat_top + 50.0
+        z1 = min(z0 + 380.0, float(head_post_top) - arm_len - 45.0)
+        if z1 - z0 >= 120.0:
+            for y_p in (0.0, W_c):
+                ambient_slots.append({"axis": "Z", "post": [L_c, y_p], "z0": round(z0, 1), "z1": round(z1, 1),
+                                      "dir": [1.0, 0.0, 0.0], "width": slot_w})
+        else:
+            layout_warnings.append("Ambient: hoofdbord te laag voor een lichtsleuf boven het matras")
+    else:
+        layout_warnings.append("Ambient enkel bed: kies een hoofdbord of hemelbed")
+elif has_ambient and concept in ("bunk", "loft") and not p_back:
     # Only in the long vertical posts of the main/loft frame (between z_low and z_high, and above z_high if room exists).
     # Always start ABOVE the 260mm max mattress height AND clear of any reading spot Z on the same post!
     z_clear_above_mat = z_low + S * 0.5 + MATTRESS_MAX_H + 50.0  # > 26cm mattress
@@ -796,6 +883,28 @@ if has_ambient_upper_rail and z_guard is not None:
                 "dir": [0.0, -1.0, 0.0], "width": slot_w
             })
 
+# Nachtplankje 35 x 30 cm (geklemd op de buitenkant van de ligger) aan het HOOFDEINDE;
+# zit de trap daar (stapelbed/hoogslaper/cabine, trap rechtsvoor), dan naar het voeteneinde.
+NS_W, NS_D, NS_T, NS_OFF = 350.0, 300.0, 22.0, 105.0
+nightstand_list = []
+if has_nightstands:
+    for zd in deck_levels:
+        x_head0, x_head1 = L_c - NS_OFF - NS_W, L_c - NS_OFF
+        x_foot0, x_foot1 = NS_OFF, NS_OFF + NS_W
+        x0n, x1n, end = x_head0, x_head1, "head"
+        if ladder_x1 is not None and ladder_x2 is not None and x1n > ladder_x1 - 20.0 and x0n < ladder_x2 + 20.0:
+            x0n, x1n, end = x_foot0, x_foot1, "foot"
+        nightstand_list.append({"x0": round(x0n, 1), "x1": round(x1n, 1), "y0": round(-S * 0.5 - NS_D, 1), "y1": round(-S * 0.5, 1),
+                                "z": round(zd + S * 0.5, 1), "t": NS_T, "end": end, "side": "front"})
+        if concept == "single" and W_mat >= 1400.0:
+            nightstand_list.append({"x0": round(x_head0, 1), "x1": round(x_head1, 1), "y0": round(W_c + S * 0.5, 1), "y1": round(W_c + S * 0.5 + NS_D, 1),
+                                    "z": round(zd + S * 0.5, 1), "t": NS_T, "end": "head", "side": "back"})
+
+if has_footbench:
+    sheet_area_m2 += (fb_depth - S) * W_in / 1e6
+if has_headboard and headboard_mat == "wood" and z_head is not None:
+    sheet_area_m2 += W_in * max(0.0, (z_head - S * 0.5) - (z_low + S * 0.5)) / 1e6
+
 layout = {
     "concept": concept,
     "W_in": W_in, "L_in": L_in, "W_mat": W_mat, "L_mat": L_mat,
@@ -814,6 +923,12 @@ layout = {
     "show_panel_showcase": bool(cfg.get("show_panel_showcase", False)),
     "z_foot": z_foot, "z_low": z_low, "z_head": z_head, "z_high": z_high, "z_guard": z_guard, "z_top": z_top,
     "has_headboard": has_headboard, "has_canopy": has_canopy,
+    "head_x": L_c, "foot_x": 0.0,
+    "headboard_material": headboard_mat,
+    "footbench": ({"x0": -fb_depth, "x1": 0.0, "z": z_low, "depth": fb_depth} if has_footbench else None),
+    "center_support": center_support,
+    "nightstands": nightstand_list,
+    "warnings": layout_warnings,
     "ladder_pos": ladder_pos, "ladder_w": ladder_w,
     "slat_count": slat_count,
     "slat_w": slat_w, "slat_t": slat_t, "slat_gap": actual_gap,
@@ -1777,6 +1892,20 @@ for t in layout["tubes"]:
                         cb = make_pill_slot_brep(sl, 0.0, H + 6.0)
                         if cb is not None:
                             x_ambient_cutters.append(cb)
+    # Middenligger (vanaf 140 cm breed): latten-helften rusten in sleuven over de volle breedte van de koker
+    if role == "center_rail" and abs(dvec[0]) > 0.9 and explode < 1.0:
+        x_lo = min(t["start"][0], t["end"][0])
+        x_hi = max(t["start"][0], t["end"][0])
+        y_c = t["start"][1]
+        z_rail = t["start"][2]
+        y_int = rg.Interval(y_c - H - 5.0, y_c + H + 5.0)
+        z_int = rg.Interval(z_rail + H - slat_t - 1.0, z_rail + H + 5.0)
+        cutters = list(lock_cutters)
+        for xs in slat_xs:
+            if (xs + slat_w) > x_lo + 0.5 and xs < x_hi - 0.5:
+                cutters.append(rg.Box(rg.Plane.WorldXY, rg.Interval(xs - 1.0, xs + slat_w + 1.0), y_int, z_int).ToBrep())
+        tube_breps.extend(cut_pockets_from_tube(b, cutters))
+        continue
     # Cut clean laser-cut top slat pockets into horizontal bed rails (matching IMG_7943!)
     if role in ("lower_rail", "upper_rail") and abs(dvec[0]) > 0.9 and explode < 1.0:
         x_lo = min(t["start"][0], t["end"][0])
@@ -1868,6 +1997,15 @@ for sp in reading_spots:
     if ext_head is not None:
         tube_breps.append(ext_head.ToBrep())
 
+# Stalen hoofdbord: 3 mm plaat in framekleur, midden tussen de kokers van het hoofdeinde (x = L_c)
+if layout.get("has_headboard", False) and str(layout.get("headboard_material", "wood")) == "steel" and layout.get("z_head") is not None:
+    L_c_hb = float(layout["L_c"])
+    zh0 = float(layout["z_low"]) + H
+    zh1 = float(layout["z_head"]) - H
+    if zh1 > zh0 + 40.0:
+        tube_breps.append(rg.Box(rg.Plane.WorldXY, rg.Interval(L_c_hb - 1.5, L_c_hb + 1.5),
+                                 rg.Interval(H, W_c - H), rg.Interval(zh0, zh1)).ToBrep())
+
 # ---------------------------------------------------------------------------
 # Tube Parts Showcase (all cut tubes laid out neatly beside bed, sorted long -> short)
 # ---------------------------------------------------------------------------
@@ -1913,19 +2051,26 @@ if concept in ("bunk", "cabin", "single"):
 if layout["z_high"] is not None:
     decks.append(float(layout["z_high"]))
 
+# Vanaf 140 cm breed: latten in twee helften, die elkaar halverwege in de middenligger raken (2 mm naad)
+center_support = bool(layout.get("center_support", False))
+y_spans = [(H - pocket_depth + 1.0, H + W_in + pocket_depth - 1.0)]
+if center_support:
+    y_mid = (W_in + S) * 0.5
+    y_spans = [(H - pocket_depth + 1.0, y_mid - 1.0), (y_mid + 1.0, H + W_in + pocket_depth - 1.0)]
 slat_breps = []
 for z_deck in decks:
     z_top = z_deck + H
     z_bot = z_top - slat_t
     for i in range(slat_count):
         xs = H + slat_gap + i * (slat_w + slat_gap)
-        box = rg.Box(
-            rg.Plane.WorldXY,
-            rg.Interval(xs, xs + slat_w),
-            rg.Interval(H - pocket_depth + 1.0, H + W_in + pocket_depth - 1.0),
-            rg.Interval(z_bot, z_top)
-        )
-        slat_breps.append(box.ToBrep())
+        for (ya, yb) in y_spans:
+            box = rg.Box(
+                rg.Plane.WorldXY,
+                rg.Interval(xs, xs + slat_w),
+                rg.Interval(ya, yb),
+                rg.Interval(z_bot, z_top)
+            )
+            slat_breps.append(box.ToBrep())
 
 # Integrated flush slats for the 90° perpendicular 140x200 double bed under loft!
 db_info = layout.get("double_bed", None)
@@ -1954,10 +2099,10 @@ if bool(layout.get("show_slat_showcase", False)):
     base_x = float(layout["L_c"]) + 1750.0
     base_y = 0.0
     pitch_x = slat_w + 26.0
-    slat_len_main = (W_in + 2.0 * (pocket_depth - 1.0))
+    slat_len_main = (y_spans[0][1] - y_spans[0][0])
     idx_s = 0
     for _ in decks:
-        for _i in range(slat_count):
+        for _i in range(slat_count * len(y_spans)):
             xs = base_x + idx_s * pitch_x
             box = rg.Box(
                 rg.Plane.WorldXY,
@@ -2012,28 +2157,59 @@ light_breps = []
 pt = 18.0  # 18mm panels centered BETWEEN the tubes (on tube centerlines!)
 pt_h = pt * 0.5
 
-# 1. Enclosure Panels (centered between the tube centerlines, recessed cleanly inside the frame!)
+# 1. Enclosure Panels — PER VAK: elk paneel zit tussen de kokers die het vak omsluiten
+#    (bv. stapelbed achterwand = onder-vak + boven-vak + reling-vak), nooit één reuzenplaat over een ligger heen.
+tubes_all = layout.get("tubes", [])
+
+def _plane_grid(fixed_ax, fixed_val, run_ax, run_lo, run_hi, z_lo, z_hi):
+    """Vakken in een verticaal vlak (fixed_ax = 0 voor x-vlak, 1 voor y-vlak).
+    Horizontale kokers in het vlak -> z-niveaus; verticale kokers in het vlak -> verdeling langs run_ax.
+    Geeft [(r0, r1, z0, z1)] op hartlijnen."""
+    levels = set()
+    verts = []
+    for t in tubes_all:
+        s0, e0 = t["start"], t["end"]
+        if abs(s0[fixed_ax] - fixed_val) > 1.0 or abs(e0[fixed_ax] - fixed_val) > 1.0:
+            continue
+        if abs(s0[2] - e0[2]) < 1.0 and abs(s0[run_ax] - e0[run_ax]) > 1.0:
+            zl = round(s0[2], 1)
+            if z_lo - 1.0 <= zl <= z_hi + 1.0:
+                levels.add(zl)
+        elif abs(s0[2] - e0[2]) > 1.0 and abs(s0[run_ax] - e0[run_ax]) < 1.0:
+            verts.append((round(s0[run_ax], 1), min(s0[2], e0[2]), max(s0[2], e0[2])))
+    zs = sorted(levels)
+    cells = []
+    for za, zb in zip(zs[:-1], zs[1:]):
+        if zb - za < S + 40.0:
+            continue
+        zm = (za + zb) * 0.5
+        cuts = {round(run_lo, 1), round(run_hi, 1)}
+        for rv, v0, v1 in verts:
+            if run_lo + 1.0 < rv < run_hi - 1.0 and v0 - arm_tol <= zm <= v1 + arm_tol:
+                cuts.add(rv)
+        cs = sorted(cuts)
+        for ra, rb in zip(cs[:-1], cs[1:]):
+            if rb - ra > S + 40.0:
+                cells.append((ra, rb, za, zb))
+    return cells
+
+arm_tol = float(layout.get("arm_len", S * 1.25)) + 2.0
+panel_cells = {"back": [], "left": [], "right": []}
+if panels.get("back", False):
+    panel_cells["back"] = _plane_grid(1, W_c, 0, 0.0, L_c, z_low, z_top)
+if panels.get("left", False):
+    panel_cells["left"] = _plane_grid(0, 0.0, 1, 0.0, W_c, z_low, z_top)
+if panels.get("right", False):
+    panel_cells["right"] = _plane_grid(0, L_c, 1, 0.0, W_c, z_low, z_top)
+for (ra, rb, za, zb) in panel_cells["back"]:
+    panel_breps.append(rg.Box(rg.Plane.WorldXY, rg.Interval(ra + H, rb - H), rg.Interval(W_c - pt_h, W_c + pt_h),
+                              rg.Interval(za + H, zb - H)).ToBrep())
+for key, xv in (("left", 0.0), ("right", L_c)):
+    for (ra, rb, za, zb) in panel_cells[key]:
+        panel_breps.append(rg.Box(rg.Plane.WorldXY, rg.Interval(xv - pt_h, xv + pt_h), rg.Interval(ra + H, rb - H),
+                                  rg.Interval(za + H, zb - H)).ToBrep())
 z_p_bot = z_low + H
 z_p_top = z_top - H
-if z_p_top > z_p_bot + 50.0:
-    if panels.get("back", False):
-        b = rg.Box(rg.Plane.WorldXY,
-                   rg.Interval(H, L_c - H),
-                   rg.Interval(W_c - pt_h, W_c + pt_h),
-                   rg.Interval(z_p_bot, z_p_top)).ToBrep()
-        panel_breps.append(b)
-    if panels.get("left", False):
-        b = rg.Box(rg.Plane.WorldXY,
-                   rg.Interval(-pt_h, pt_h),
-                   rg.Interval(H, W_c - H),
-                   rg.Interval(z_p_bot, z_p_top)).ToBrep()
-        panel_breps.append(b)
-    if panels.get("right", False):
-        b = rg.Box(rg.Plane.WorldXY,
-                   rg.Interval(L_c - pt_h, L_c + pt_h),
-                   rg.Interval(H, W_c - H),
-                   rg.Interval(z_p_bot, z_p_top)).ToBrep()
-        panel_breps.append(b)
 if panels.get("roof", False) and (concept != "single" or layout.get("has_canopy", False)):
     b = rg.Box(rg.Plane.WorldXY,
                rg.Interval(H, L_c - H),
@@ -2041,38 +2217,49 @@ if panels.get("roof", False) and (concept != "single" or layout.get("has_canopy"
                rg.Interval(z_top - pt_h, z_top + pt_h)).ToBrep()
     panel_breps.append(b)
 
-# 1b. Integrated Headboard Panel for Single / Canopy Bed (centered between headboard tubes!)
+# 1b. Hoofdbord (enkel bed / hemelbed) aan het HOOFDEINDE x = L_c — hout hier; staal wordt in de frame-node gebouwd
 z_head = layout.get("z_head", None)
+hb_mat = str(layout.get("headboard_material", "wood"))
+hb_cells = []
 if layout.get("has_headboard", False) and z_head is not None:
     zh_bot = z_low + H
     zh_top = float(z_head) - H
     if zh_top > zh_bot + 40.0:
-        b = rg.Box(rg.Plane.WorldXY,
-                   rg.Interval(-pt_h, pt_h),
-                   rg.Interval(H, W_c - H),
-                   rg.Interval(zh_bot, zh_top)).ToBrep()
-        panel_breps.append(b)
+        hb_cells.append((H, W_c - H, zh_bot, zh_top))
+        if hb_mat == "wood":
+            panel_breps.append(rg.Box(rg.Plane.WorldXY,
+                                      rg.Interval(L_c - pt_h, L_c + pt_h),
+                                      rg.Interval(H, W_c - H),
+                                      rg.Interval(zh_bot, zh_top)).ToBrep())
+
+# 1c. Voetenbankje: plaat tussen de doorlopende liggers, bovenkant gelijk met de kokers (zoals de latten)
+fb = layout.get("footbench", None)
+fb_cells = []
+if fb:
+    fx0, fx1 = float(fb["x0"]), float(fb["x1"])
+    zf = float(fb["z"])
+    y_cuts = [0.0, W_c]
+    if layout.get("center_support", False):
+        y_cuts = [0.0, W_c * 0.5, W_c]
+    for ya, yb in zip(y_cuts[:-1], y_cuts[1:]):
+        fb_cells.append((fx0 + H, fx1 - H, ya + H, yb - H))
+        panel_breps.append(rg.Box(rg.Plane.WorldXY,
+                                  rg.Interval(fx0 + H, fx1 - H),
+                                  rg.Interval(ya + H, yb - H),
+                                  rg.Interval(zf + H - pt, zf + H)).ToBrep())
 
 # (Under-bed drawers are now built in dedicated NODE_DRAWERS_ID for live Steel/Wood material switching!)
 
-# 3. Clip-on Nightstands (cantilevered wooden trays clipped onto frame rails)
-if addons.get("nightstands", False):
-    ns_w = 340.0
-    ns_d = 220.0
-    ns_t = 22.0
-    ns_decks = []
-    if concept in ("bunk", "cabin", "single"):
-        ns_decks.append(z_low + H)
-    if z_high is not None:
-        ns_decks.append(float(z_high) + H)
-    for zd in ns_decks:
-        tray = rg.Box(rg.Plane.WorldXY,
-                      rg.Interval(H + 80.0, H + 80.0 + ns_w),
-                      rg.Interval(-ns_d, 0.0),
-                      rg.Interval(zd, zd + ns_t)).ToBrep()
-        addon_breps.append(tray)
+# 3. Nachtplankjes 35 x 30 cm (posities uit de layout: hoofdeinde, of voeteneinde als de trap in de weg zit)
+for ns in layout.get("nightstands", []) or []:
+    z0n = float(ns["z"])
+    tray = rg.Box(rg.Plane.WorldXY,
+                  rg.Interval(float(ns["x0"]), float(ns["x1"])),
+                  rg.Interval(float(ns["y0"]), float(ns["y1"])),
+                  rg.Interval(z0n, z0n + float(ns.get("t", 22.0)))).ToBrep()
+    addon_breps.append(tray)
 
-# 4. Modular Desk (under loft bed OR side-mounted module on head end)
+# 4. Modular Desk (under loft bed OR side-mounted module at x < 0, voeteneinde)
 desk_mode = str(addons.get("desk_mode", "none"))
 if desk_mode == "under":
     z_desk = 740.0 + H
@@ -2102,18 +2289,16 @@ if bool(layout.get("show_panel_showcase", False)):
     py_base = -220.0
     gap_p = 90.0
     flat_panels = []
-    if z_p_top > z_p_bot + 50.0:
-        ph = z_p_top - z_p_bot
-        if panels.get("back", False):
-            flat_panels.append((L_c - S, ph))
-        if panels.get("left", False):
-            flat_panels.append((W_c - S, ph))
-        if panels.get("right", False):
-            flat_panels.append((W_c - S, ph))
+    for key in ("back", "left", "right"):
+        for (ra, rb, za, zb) in panel_cells[key]:
+            flat_panels.append((rb - ra - S, zb - za - S))
     if panels.get("roof", False) and (concept != "single" or layout.get("has_canopy", False)):
         flat_panels.append((L_c - S, W_c - S))
-    if layout.get("has_headboard", False) and z_head is not None and (float(z_head) - H) > (z_low + H + 40.0):
-        flat_panels.append((W_c - S, (float(z_head) - H) - (z_low + H)))
+    if hb_mat == "wood":
+        for (y0h, y1h, z0h, z1h) in hb_cells:
+            flat_panels.append((y1h - y0h, z1h - z0h))
+    for (x0f, x1f, y0f, y1f) in fb_cells:
+        flat_panels.append((y1f - y0f, x1f - x0f))
     for pw, pd in flat_panels:
         b = rg.Box(rg.Plane.WorldXY,
                    rg.Interval(px_cur, px_cur + pw),
@@ -2380,6 +2565,9 @@ if addons.get("drawers", False):
     total_w = L_in - 2.0 * side_gap
     dr_w = (total_w - (n_dr - 1) * between_gap) / float(n_dr)
     dr_d = W_in - 24.0
+    if bool(layout.get("center_support", False)):
+        # middenpoot staat in het midden van het bed: lades lopen tot 2 cm voor de poot
+        dr_d = min(dr_d, (W_in + S) * 0.5 - H - 20.0 - (-H + 6.0))
     z_top_dr = z_low - H - top_gap
     dr_h = max(140.0, z_top_dr - z0)
     y_front = -H + 6.0
@@ -3041,6 +3229,8 @@ root.innerHTML = `
   .mb-stat { background: rgba(0,0,0,0.22); border-radius: 6px; padding: 6px 8px; }
   .mb-stat b { display: block; font-size: 13px; color: #f9fafb; }
   .mb-err { color: #f87171; font-size: 11px; }
+  .mb-sub { font-size: 10px; opacity: 0.6; margin: 6px 0 3px; }
+  .mb-btn[disabled] { opacity: 0.3; pointer-events: none; }
 </style>
 <div class="mb-wrap">
   <div class="mb-card">
@@ -3051,13 +3241,21 @@ root.innerHTML = `
       <button class="mb-btn" data-val="cabin">Cabine</button>
       <button class="mb-btn" data-val="single">Enkel</button>
     </div>
-    <div class="mb-seg" data-group="size">
-      <button class="mb-btn" data-val="80x200">80×200</button>
-      <button class="mb-btn" data-val="80x210">80×210</button>
-      <button class="mb-btn" data-val="90x200">90×200</button>
-      <button class="mb-btn" data-val="90x210">90×210</button>
-      <button class="mb-btn" data-val="120x200">120×200</button>
-      <button class="mb-btn" data-val="140x200">140×200</button>
+    <div class="mb-sub">Matrasbreedte (cm)</div>
+    <div class="mb-seg" data-group="size_w">
+      <button class="mb-btn" data-val="80">80</button>
+      <button class="mb-btn" data-val="90">90</button>
+      <button class="mb-btn" data-val="120">120</button>
+      <button class="mb-btn" data-val="140">140</button>
+      <button class="mb-btn" data-val="160" data-single="1">160</button>
+      <button class="mb-btn" data-val="180" data-single="1">180</button>
+      <button class="mb-btn" data-val="200" data-single="1">200</button>
+    </div>
+    <div class="mb-sub">Matraslengte (cm)</div>
+    <div class="mb-seg" data-group="size_l">
+      <button class="mb-btn" data-val="200">200</button>
+      <button class="mb-btn" data-val="210">210</button>
+      <button class="mb-btn" data-val="220">220</button>
     </div>
     <div class="mb-seg" data-group="height">
       <button class="mb-btn" data-val="2000">Hoogte 200 cm</button>
@@ -3069,8 +3267,18 @@ root.innerHTML = `
       <span class="mb-val" data-out="lower_bed_height"></span>
     </div>
     <div class="mb-toggles" style="margin-top:6px">
-      <label class="mb-chk"><input type="checkbox" data-bool="headboard"> Hoofdbord (105 cm)</label>
+      <label class="mb-chk"><input type="checkbox" data-bool="headboard"> Hoofdbord</label>
       <label class="mb-chk"><input type="checkbox" data-bool="canopy"> Hemelbed (basisbed)</label>
+      <label class="mb-chk"><input type="checkbox" data-bool="footbench"> Voetenbankje</label>
+    </div>
+    <div class="mb-seg" data-group="headboard_material" style="margin-top:6px">
+      <button class="mb-btn" data-val="wood">Hoofdbord hout</button>
+      <button class="mb-btn" data-val="steel">Hoofdbord staal</button>
+    </div>
+    <div class="mb-row">
+      <label>Diepte voetenbank</label>
+      <input class="mb-slider" type="range" data-num="footbench_depth" min="300" max="600" step="10">
+      <span class="mb-val" data-out="footbench_depth"></span>
     </div>
     <div class="mb-row">
       <label>Hoogte hoofdbord</label>
@@ -3163,7 +3371,7 @@ root.innerHTML = `
     <div class="mb-toggles">
       <label class="mb-chk"><input type="checkbox" data-bool="drawers"> Lades (onder stapelbed)</label>
       <label class="mb-chk"><input type="checkbox" data-bool="under_double_bed"> 2-Pers. bed onder (140×200, 90°)</label>
-      <label class="mb-chk"><input type="checkbox" data-bool="nightstands"> Nachtkastjes</label>
+      <label class="mb-chk"><input type="checkbox" data-bool="nightstands"> Nachtplankje (35×30)</label>
       <label class="mb-chk"><input type="checkbox" data-bool="mattress"> Matras</label>
       <label class="mb-chk"><input type="checkbox" data-bool="panel_back"> Achterwand</label>
       <label class="mb-chk"><input type="checkbox" data-bool="panel_left"> Zijwand L</label>
@@ -3246,7 +3454,9 @@ function getBlockedLights(s) {
   const pb = !!s.panel_back;
   const pl = !!s.panel_left;
   const pr = !!s.panel_right;
-  const hb = (s.concept === 'single') && !!s.headboard;
+  const single = s.concept === 'single';
+  const hb = single && !!s.headboard;
+  const cano = single && !!s.canopy;
   const hasHigh = s.concept !== 'single';
   const hasLow = s.concept !== 'loft';
   if (isCab) {
@@ -3264,13 +3474,14 @@ function getBlockedLights(s) {
     };
   }
   return {
-    ambient_light:      pb || (s.concept === 'single' && !s.canopy),
+    // Hoofdeinde = rechterkant (x = L_c, kant van het matras-logo); voeteneinde = links
+    ambient_light:      single ? !(hb || cano) : pb,
     ambient_under_bunk: (hasHigh && pb) && (!hasLow || !!s.drawers),
     ambient_upper_rail: !hasHigh,
     light_under_bunk:   !hasHigh || pb,
-    light_head_low:     !hasLow || pl || hb,
-    light_head_high:    !hasHigh || pl,
-    light_foot_low:     !hasLow || pr,
+    light_head_low:     single ? !(hb || cano) : (!hasLow || pr),
+    light_head_high:    !hasHigh || pr,
+    light_foot_low:     single ? !cano : (!hasLow || pl),
     light_desk:         s.desk_mode === 'none' || (s.desk_mode === 'under' && pl),
     light_under_double: !s.under_double_bed || (pl && pr),
   };
@@ -3279,12 +3490,18 @@ function getBlockedLights(s) {
 function renderState(s) {
   state = Object.assign({}, s || {});
   const blocked = getBlockedLights(state);
+  const sz = String(state.size || '90x200').toLowerCase().split('x');
+  const virt = { size_w: sz[0], size_l: sz[1] };
   root.querySelectorAll('[data-group]').forEach(grp => {
     const key = grp.dataset.group;
     grp.querySelectorAll('.mb-btn').forEach(btn => {
-      btn.classList.toggle('active', String(state[key]) === String(btn.dataset.val));
+      const cur = (key in virt) ? virt[key] : state[key];
+      btn.classList.toggle('active', String(cur) === String(btn.dataset.val));
+      if (btn.dataset.single) btn.disabled = state.concept !== 'single';
     });
   });
+  const hbm = root.querySelector('[data-group="headboard_material"]');
+  if (hbm) hbm.style.display = (state.concept === 'single' && state.headboard) ? '' : 'none';
   root.querySelectorAll('[data-swatches]').forEach(grp => {
     const key = grp.dataset.swatches;
     grp.querySelectorAll('.mb-sw').forEach(sw => {
@@ -3332,7 +3549,26 @@ function renderBom() {
 }
 
 async function patch(updates) {
+  updates = Object.assign({}, updates);
+  if ('size_w' in updates || 'size_l' in updates) {
+    const cur = String(state.size || '90x200').toLowerCase().split('x');
+    const w = updates.size_w !== undefined ? updates.size_w : cur[0];
+    const l = updates.size_l !== undefined ? updates.size_l : cur[1];
+    delete updates.size_w; delete updates.size_l;
+    updates.size = `${w}x${l}`;
+  }
   const next = Object.assign({}, state, updates);
+  // Breedtes 160/180/200 alleen voor het enkele bed; bij wisselen van concept terug naar max. 140
+  if (next.concept !== 'single') {
+    const p = String(next.size || '90x200').split('x');
+    if (Number(p[0]) > 140) next.size = `140x${p[1]}`;
+    next.footbench = false;
+  }
+  if (updates.footbench === true) {
+    next.concept = 'single';
+    if (next.desk_mode === 'side') next.desk_mode = 'none';
+  }
+  if (updates.desk_mode === 'side') next.footbench = false;
   // Strict mutual exclusion & smart defaults:
   // Any concept with a lower bed (bunk/cabin/single) CANNOT also have under_double_bed!
   if (updates.concept) {
