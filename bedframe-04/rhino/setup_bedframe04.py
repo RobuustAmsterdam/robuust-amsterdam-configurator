@@ -27,7 +27,7 @@ REF = {  # onderdeel -> (L, W, H) van de GH-variant waaruit het komt
  'moons_hb': (200,160,40), 'moons_free': (200,180,35), 'lade_front': (210,180,50), 'lade_side_right': (200,180,35), 'lade_side_left': (200,160,40)}
 DEFAULT_CONFIG = {
  "width": 160, "length": 200, "slat_height": 25, "color": "Black",
- "headboard": False, "lattenbodem": True, "mattress": "01",          # "01" (26 cm) | "02" (22 cm) | "none" — zelfde matras als het stapelbed
+ "headboard": False, "lattenbodem": True, "mattress": "01",          # "01" (26 cm, stapelbed-matras) | "02" (21 cm, golf-stiksels) | "none"
  "lamp": "none", "lamp_side": "both",                                 # none|tubelight|moonlight|moonlight_small ; both|left|right
  "nightstand": "none", "nightstand_left": True, "nightstand_right": True,  # none|klein|groot|plank04|ns02
  "drawers": "none", "drawer_side": "front_left",                      # none|front|side ; front_left|front_right|back_left|back_right
@@ -58,11 +58,28 @@ FRAME_PARTS = {  # onderdeel -> uit-elkaar-richting (cm, GH-coordinaten: h=hoofd
  'frame_ligger_zij_l': (0, 32, 10), 'frame_ligger_zij_r': (0, -32, 10), 'frame_ligger_kop_h': (-32, 0, 10), 'frame_ligger_kop_v': (32, 0, 10),
  'frame_middenligger': (0, 0, 18), 'frame_middenpoot': (0, 0, -0.0)}
 
+def stage_of(name, layer):
+    """Opbouwvolgorde (1 = eerst) en hoe een onderdeel binnenkomt bij toevoegen/opbouwen:
+    'build' = vanaf de vloer op zijn plek, 'drop' = van boven in beeld zakken, 'slide' = van buiten beeld inschuiven,
+    'magnet' = van buiten beeld aanvliegen en vastklikken."""
+    if name.startswith('frame_hoek_'): return 1, 'build'
+    if name.startswith('frame_ligger_'): return 2, 'build'
+    if name in ('frame_middenligger', 'frame_middenpoot'): return 3, 'build'
+    if name.startswith('frame_hoekplaat_'): return 4, 'build'
+    if layer == 'Lattenbodem': return 5, 'build'
+    if layer == 'Hoofdbord': return 6, 'drop'
+    if layer == 'Lades': return 7, 'slide'
+    if layer == 'Nachtkastje': return 8, 'slide'
+    if layer == 'Verlichting' or name.startswith('lampkap_'): return 9, 'magnet'
+    if layer == 'Matras': return 10, 'drop'
+    return 5, 'build'
+
 def _finish(P):
     k = -1.0 if ROTATE_180 else 1.0
     for name, part, spec, layer in P:
         ex, ey, ez = spec.pop('_ex', (0, 0, 0))
         spec['explode'] = [k * ex, k * ey, ez]
+        spec['stage'], spec['entry'] = stage_of(name, layer)
     return P
 
 def slat_count(L): return int(round((L - 8) / 12.0))
@@ -82,7 +99,9 @@ def layout(cfg):
     if c['mattress'] in ('01', '02'):
         # Zelfde Robuust-matras als het stapelbed (Rhino MATTRESS_SOURCE; 01 = 26 cm, 02 = 22 cm): mm, x = lengte vanaf
         # voeteneinde, y = breedte, hoek op de oorsprong. Plaatsen: x0.1 (mm -> cm) en verschuiven; ligt op de latten (H + 1,4).
-        P.append(('matras', 'mattress_glb', {'glb': {'width': int(W), 'length': int(L), 'model': c['mattress']},
+        # 01 = stapelbed-matras (26 cm); 02 = golf-matras (GH "Matras 01", 21 cm) in dezelfde opbouw: bestand mattress_<B>x<L>_golf
+        P.append(('matras', 'mattress_glb', {'glb': {'width': int(W), 'length': int(L), 'model': c['mattress'],
+                                                     'file': 'mattress_%dx%d_%s' % (W, L, '01' if c['mattress'] == '01' else 'golf')},
                                              'scale': 0.1, 'translate': [-hl, -hw, H + 1.4], '_ex': (0, 0, 95)}, 'Matras'))
     if c['lattenbodem']:
         n = slat_count(L); step = (L - 8 - 7) / (n - 1)
@@ -158,7 +177,7 @@ def make(part, spec):
     for i, (x, y, z) in enumerate(deform(vs, spec)):
         m.Vertices.SetVertex(i, (x + ex[0] * t) * MM, (y + ex[1] * t) * MM, (z + ex[2] * t) * MM)
     if spec.get('mirror_y'): m.Flip(True, True, True)
-    m.Normals.ComputeNormals(); m.Unweld(0.5236, True); m.Compact()  # scherpe randen > 30 graden
+    m.Normals.ComputeNormals(); m.Unweld(0.96, True); m.Compact()  # scherpe randen > 55 graden (afrondingen blijven vloeiend)
     return m
 _cfg = dict(bed04_config or {})
 _items = layout(_cfg)
@@ -171,7 +190,7 @@ def _mattress_dirs():
 def make_mattress(spec, groups):
     # Zelfde matras als het stapelbed: JSON-export van MATTRESS_SOURCE (mm, x = lengte vanaf voeteneinde)
     import json
-    g = spec['glb']; fn = 'mattress_%dx%d_%s.json' % (g['width'], g['length'], g['model'])
+    g = spec['glb']; fn = g.get('file', 'mattress_%dx%d_%s' % (g['width'], g['length'], g['model'])) + '.json'
     for d in _mattress_dirs():
         f = os.path.join(d, fn)
         if os.path.exists(f):
@@ -273,7 +292,7 @@ const G = [
  ["Maat", [["width","Breedte",[[160,"160"],[180,"180"]]], ["length","Lengte",[[200,"200"],[210,"210"]]]]],
  ["Hoogte lattenbodem (cm)", [["slat_height","",[[20,"20"],[25,"25"],[30,"30"],[35,"35"],[40,"40"],[45,"45"],[50,"50"]]]]],
  ["Kleur", [["color","",[["Black","Zwart"],["WarmGray","Warm grijs"],["Burgundy","Bordeaux"]]]]],
- ["Hoofdbord & bodem", [["headboard","Hoofdbord",[[false,"Nee"],[true,"Ja"]]], ["lattenbodem","Lattenbodem",[[true,"Ja"],[false,"Nee"]]], ["mattress","Matras",[["none","Geen"],["01","Matras 01 (26 cm)"],["02","Matras 02 (22 cm)"]]]]],
+ ["Hoofdbord & bodem", [["headboard","Hoofdbord",[[false,"Nee"],[true,"Ja"]]], ["lattenbodem","Lattenbodem",[[true,"Ja"],[false,"Nee"]]], ["mattress","Matras",[["none","Geen"],["01","Matras 01 (26 cm)"],["02","Matras 02 (21 cm, golf)"]]]]],
  ["Verlichting", [["lamp","Lamp",[["none","Geen"],["tubelight","Tubelight"],["moonlight","Moonlight"],["moonlight_small","Moonlight klein"]]], ["lamp_side","Zijde",[["both","Beide"],["left","Links"],["right","Rechts"]]]]],
  ["Nachtkastje", [["nightstand","Type",[["none","Geen"],["klein","Klein"],["groot","Groot"],["plank04","Plankje °04"],["ns02","°02 hangend"]]], ["nightstand_left","Links",[[true,"Ja"],[false,"Nee"]]], ["nightstand_right","Rechts",[[true,"Ja"],[false,"Nee"]]]]],
  ["Uit elkaar", [["explode","",[[0,"In elkaar"],[25,"25%"],[50,"50%"],[75,"75%"],[100,"Uit elkaar"]]]]],

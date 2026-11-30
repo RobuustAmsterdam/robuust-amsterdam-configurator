@@ -23,4 +23,5 @@ Maat 160/180 × 200/210 · lattenbodemhoogte 20–50 cm · kleur Black `#2B2B2B`
 - Hoofdbordpaneel als één doorlopend vlak (GH had drie stukken met naden).
 - Tubelight volgens de GH-brep *Lamp 01*: opaal buis Ø40 × 300 mm, metalen eindflenzen Ø48, twee montagenokken Ø22 (`tube_*` = licht, `tube_*_caps_*` = metaal).
 - Ladebakken hebben een bodem.
-- Matras = dezelfde Robuust-matras als het stapelbed (`mattress/models/mattress_<B>x<L>_<model>.glb`; 01 = 26 cm, 02 = 22 cm). Item `part: 'mattress_glb'` met `spec.glb`, `spec.scale` (0.1, mm → cm) en `spec.translate` (cm), geen deform. In Rhino: `mattress_meshes/*.json`.
+- Matras 01 = de Robuust-matras van het stapelbed (`mattress/models/mattress_<B>x<L>_01.glb`, 26 cm). Matras 02 = golf-matras (GH "Matras 01", 21 cm) in dezelfde opbouw (top/stitch/piping/side): `bedframe-04/models/mattress/mattress_<B>x<L>_golf.glb`, generator `golf/gen_golf.py`. `spec.glb.file` geeft de bestandsnaam. Item `part: 'mattress_glb'` met `spec.glb`, `spec.scale` (0.1, mm → cm) en `spec.translate` (cm), geen deform. In Rhino: `mattress_meshes/*.json`.
+- `spec.stage` (1–10) en `spec.entry` (`build`/`drop`/`slide`/`magnet`) voor opbouw-animatie en het toevoegen van onderdelen.
