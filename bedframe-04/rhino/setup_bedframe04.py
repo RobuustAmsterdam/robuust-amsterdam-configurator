@@ -21,13 +21,13 @@ RULES_SOURCE = r'''
 # hoofdeinde net als bij het modulaire bed op +X ligt. spec['explode'] = verplaatsing (cm, al gedraaid) bij 100% uit elkaar.
 ROTATE_180 = True
 REF = {  # onderdeel -> (L, W, H) van de GH-variant waaruit het komt
- 'frame': (200,160,25), 'headboard': (200,160,40), 'matras01': (200,160,25), 'matras02': (200,160,40),
+ 'frame': (200,160,25), 'headboard': (200,160,40),
  'lat': (200,160,25), 'ns_klein': (210,180,50), 'ns_groot': (210,160,30), 'ns_plank': (210,180,30), 'ns_02': (200,160,40),
  'tube_hb': (210,180,50), 'tube_free': (210,180,30), 'moon_hb': (210,160,20), 'moon_free': (210,180,45),
  'moons_hb': (200,160,40), 'moons_free': (200,180,35), 'lade_front': (210,180,50), 'lade_side_right': (200,180,35), 'lade_side_left': (200,160,40)}
 DEFAULT_CONFIG = {
  "width": 160, "length": 200, "slat_height": 25, "color": "Black",
- "headboard": False, "lattenbodem": True, "mattress": "01",          # "01" | "02" | "none"
+ "headboard": False, "lattenbodem": True, "mattress": "01",          # "01" (26 cm) | "02" (22 cm) | "none" — zelfde matras als het stapelbed
  "lamp": "none", "lamp_side": "both",                                 # none|tubelight|moonlight|moonlight_small ; both|left|right
  "nightstand": "none", "nightstand_left": True, "nightstand_right": True,  # none|klein|groot|plank04|ns02
  "drawers": "none", "drawer_side": "front_left",                      # none|front|side ; front_left|front_right|back_left|back_right
@@ -80,8 +80,10 @@ def layout(cfg):
     if c['headboard']:
         P.append(('headboard', 'headboard', {'x': [(-100, -hl)], 'y': [(-43.7, -(hw - 36.3)), (43.7, hw - 36.3)], 'z': [(40, H)], '_ex': (-45, 0, 25)}, 'Hoofdbord'))
     if c['mattress'] in ('01', '02'):
-        Hr = REF['matras' + c['mattress']][2]
-        P.append(('matras', 'matras' + c['mattress'], {'x': [(-80, -(hl - 20)), (80, hl - 20)], 'y': [(-60, -(hw - 20)), (60, hw - 20)], 'z': [(Hr, H)], '_ex': (0, 0, 95)}, 'Matras'))
+        # Zelfde Robuust-matras als het stapelbed (Rhino MATTRESS_SOURCE; 01 = 26 cm, 02 = 22 cm): mm, x = lengte vanaf
+        # voeteneinde, y = breedte, hoek op de oorsprong. Plaatsen: x0.1 (mm -> cm) en verschuiven; ligt op de latten (H + 1,4).
+        P.append(('matras', 'mattress_glb', {'glb': {'width': int(W), 'length': int(L), 'model': c['mattress']},
+                                             'scale': 0.1, 'translate': [-hl, -hw, H + 1.4], '_ex': (0, 0, 95)}, 'Matras'))
     if c['lattenbodem']:
         n = slat_count(L); step = (L - 8 - 7) / (n - 1)
         for i in range(n):
@@ -160,10 +162,41 @@ def make(part, spec):
     return m
 _cfg = dict(bed04_config or {})
 _items = layout(_cfg)
-def geo(layers):
+def _mattress_dirs():
+    out = []
+    for p in LIB_PATHS:
+        d = os.path.dirname(p)
+        out += [os.path.join(d, 'mattress_meshes'), os.path.join(os.path.dirname(d), 'mattress_meshes')]
+    return out
+def make_mattress(spec, groups):
+    # Zelfde matras als het stapelbed: JSON-export van MATTRESS_SOURCE (mm, x = lengte vanaf voeteneinde)
+    import json
+    g = spec['glb']; fn = 'mattress_%dx%d_%s.json' % (g['width'], g['length'], g['model'])
+    for d in _mattress_dirs():
+        f = os.path.join(d, fn)
+        if os.path.exists(f):
+            data = json.load(open(f)); break
+    else:
+        return []
+    t = max(0.0, min(100.0, float(_cfg.get('explode', 0)))) / 100.0
+    ex = spec.get('explode', [0, 0, 0]); tr = spec['translate']
+    dx, dy, dz = [(tr[i] + ex[i] * t) * MM for i in range(3)]
+    out = []
+    for name, grp in data['groups'].items():
+        if name not in groups: continue
+        p, n, idx = grp['p'], grp['n'], grp['i']
+        m = rg.Mesh()
+        for i in range(0, len(p), 3): m.Vertices.Add(p[i] + dx, p[i + 1] + dy, p[i + 2] + dz)
+        for i in range(0, len(n), 3): m.Normals.Add(n[i], n[i + 1], n[i + 2])
+        for i in range(0, len(idx), 3): m.Faces.AddFace(idx[i], idx[i + 1], idx[i + 2])
+        m.Compact(); out.append(m)
+    return out
+def geo(layers, mattress_groups=('MB_Mattress', 'MB_Mattress_Stitch', 'MB_Mattress_Piping')):
     out = []
     for name, part, spec, layer in _items:
         if layer in layers:
+            if part == 'mattress_glb':
+                out += make_mattress(spec, mattress_groups); continue
             m = make(part, spec)
             if m is not None: out.append(m)
     return out
@@ -174,6 +207,7 @@ NODES = [
     ("b4f00001-0002-4000-8000-000000000002", "Bedframe 04 — Lattenbodem", "slat_geometry", ["Lattenbodem"]),
     ("b4f00001-0003-4000-8000-000000000003", "Bedframe 04 — Matras", "mattress_geometry", ["Matras"]),
     ("b4f00001-0004-4000-8000-000000000004", "Bedframe 04 — Verlichting", "lamp_geometry", ["Verlichting"]),
+    ("b4f00001-0006-4000-8000-000000000006", "Bedframe 04 — Matras zijkant", "mattress_side_geometry", ["Matras"]),
 ]
 NODE_STYLE_ID = "b4f00001-0005-4000-8000-000000000005"
 
@@ -190,6 +224,7 @@ NODE_COLORS = {
     "b4f00001-0002-4000-8000-000000000002": ("B4_Wood", SD.Color.FromArgb(218, 188, 142), 0.0, 0.65),
     "b4f00001-0003-4000-8000-000000000003": ("B4_Mattress", SD.Color.FromArgb(244, 243, 238), 0.0, 0.86),
     "b4f00001-0004-4000-8000-000000000004": ("B4_Lamp", SD.Color.FromArgb(252, 232, 182), 0.0, 0.2),
+    "b4f00001-0006-4000-8000-000000000006": ("B4_Mattress_Side", SD.Color.FromArgb(92, 99, 107), 0.0, 0.92),
 }
 def _mat(doc, name, col, metal, rough):
     idx = -1
@@ -238,7 +273,7 @@ const G = [
  ["Maat", [["width","Breedte",[[160,"160"],[180,"180"]]], ["length","Lengte",[[200,"200"],[210,"210"]]]]],
  ["Hoogte lattenbodem (cm)", [["slat_height","",[[20,"20"],[25,"25"],[30,"30"],[35,"35"],[40,"40"],[45,"45"],[50,"50"]]]]],
  ["Kleur", [["color","",[["Black","Zwart"],["WarmGray","Warm grijs"],["Burgundy","Bordeaux"]]]]],
- ["Hoofdbord & bodem", [["headboard","Hoofdbord",[[false,"Nee"],[true,"Ja"]]], ["lattenbodem","Lattenbodem",[[true,"Ja"],[false,"Nee"]]], ["mattress","Matras",[["none","Geen"],["01","Matras 01"],["02","Matras 02"]]]]],
+ ["Hoofdbord & bodem", [["headboard","Hoofdbord",[[false,"Nee"],[true,"Ja"]]], ["lattenbodem","Lattenbodem",[[true,"Ja"],[false,"Nee"]]], ["mattress","Matras",[["none","Geen"],["01","Matras 01 (26 cm)"],["02","Matras 02 (22 cm)"]]]]],
  ["Verlichting", [["lamp","Lamp",[["none","Geen"],["tubelight","Tubelight"],["moonlight","Moonlight"],["moonlight_small","Moonlight klein"]]], ["lamp_side","Zijde",[["both","Beide"],["left","Links"],["right","Rechts"]]]]],
  ["Nachtkastje", [["nightstand","Type",[["none","Geen"],["klein","Klein"],["groot","Groot"],["plank04","Plankje °04"],["ns02","°02 hangend"]]], ["nightstand_left","Links",[[true,"Ja"],[false,"Nee"]]], ["nightstand_right","Rechts",[[true,"Ja"],[false,"Nee"]]]]],
  ["Uit elkaar", [["explode","",[[0,"In elkaar"],[25,"25%"],[50,"50%"],[75,"75%"],[100,"Uit elkaar"]]]]],
@@ -301,7 +336,9 @@ DOC.Strings.SetString(SECTION, "parameter-ui:$page", PAGE_UI)
 
 prefix = "LIB_PATHS = %r\n" % LIB_PATHS
 for nid, name, out, layers in NODES:
-    src = RULES_SOURCE + prefix + GEO_SOURCE + "\n%s = geo(%r)\n" % (out, layers)
+    extra = ", mattress_groups=('MB_Mattress_Side',)" if out == "mattress_side_geometry" else ""
+    if out != "mattress_side_geometry" and "Matras" not in layers: extra = ""
+    src = RULES_SOURCE + prefix + GEO_SOURCE + "\n%s = geo(%r%s)\n" % (out, layers, extra)
     DOC.Strings.SetString(SECTION, "node:" + nid, json.dumps({
         "name": name, "language": "python", "execution": "background", "source": src,
         "enabled": True, "inputs": ["bed04_config"], "outputs": [out]}))

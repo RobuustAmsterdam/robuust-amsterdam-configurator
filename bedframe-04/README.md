@@ -23,3 +23,4 @@ Maat 160/180 × 200/210 · lattenbodemhoogte 20–50 cm · kleur Black `#2B2B2B`
 - Hoofdbordpaneel als één doorlopend vlak (GH had drie stukken met naden).
 - Tubelight volgens de GH-brep *Lamp 01*: opaal buis Ø40 × 300 mm, metalen eindflenzen Ø48, twee montagenokken Ø22 (`tube_*` = licht, `tube_*_caps_*` = metaal).
 - Ladebakken hebben een bodem.
+- Matras = dezelfde Robuust-matras als het stapelbed (`mattress/models/mattress_<B>x<L>_<model>.glb`; 01 = 26 cm, 02 = 22 cm). Item `part: 'mattress_glb'` met `spec.glb`, `spec.scale` (0.1, mm → cm) en `spec.translate` (cm), geen deform. In Rhino: `mattress_meshes/*.json`.

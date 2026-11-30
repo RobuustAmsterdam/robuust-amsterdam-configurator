@@ -4,13 +4,13 @@
 # hoofdeinde net als bij het modulaire bed op +X ligt. spec['explode'] = verplaatsing (cm, al gedraaid) bij 100% uit elkaar.
 ROTATE_180 = True
 REF = {  # onderdeel -> (L, W, H) van de GH-variant waaruit het komt
- 'frame': (200,160,25), 'headboard': (200,160,40), 'matras01': (200,160,25), 'matras02': (200,160,40),
+ 'frame': (200,160,25), 'headboard': (200,160,40),
  'lat': (200,160,25), 'ns_klein': (210,180,50), 'ns_groot': (210,160,30), 'ns_plank': (210,180,30), 'ns_02': (200,160,40),
  'tube_hb': (210,180,50), 'tube_free': (210,180,30), 'moon_hb': (210,160,20), 'moon_free': (210,180,45),
  'moons_hb': (200,160,40), 'moons_free': (200,180,35), 'lade_front': (210,180,50), 'lade_side_right': (200,180,35), 'lade_side_left': (200,160,40)}
 DEFAULT_CONFIG = {
  "width": 160, "length": 200, "slat_height": 25, "color": "Black",
- "headboard": False, "lattenbodem": True, "mattress": "01",          # "01" | "02" | "none"
+ "headboard": False, "lattenbodem": True, "mattress": "01",          # "01" (26 cm) | "02" (22 cm) | "none" — zelfde matras als het stapelbed
  "lamp": "none", "lamp_side": "both",                                 # none|tubelight|moonlight|moonlight_small ; both|left|right
  "nightstand": "none", "nightstand_left": True, "nightstand_right": True,  # none|klein|groot|plank04|ns02
  "drawers": "none", "drawer_side": "front_left",                      # none|front|side ; front_left|front_right|back_left|back_right
@@ -63,8 +63,10 @@ def layout(cfg):
     if c['headboard']:
         P.append(('headboard', 'headboard', {'x': [(-100, -hl)], 'y': [(-43.7, -(hw - 36.3)), (43.7, hw - 36.3)], 'z': [(40, H)], '_ex': (-45, 0, 25)}, 'Hoofdbord'))
     if c['mattress'] in ('01', '02'):
-        Hr = REF['matras' + c['mattress']][2]
-        P.append(('matras', 'matras' + c['mattress'], {'x': [(-80, -(hl - 20)), (80, hl - 20)], 'y': [(-60, -(hw - 20)), (60, hw - 20)], 'z': [(Hr, H)], '_ex': (0, 0, 95)}, 'Matras'))
+        # Zelfde Robuust-matras als het stapelbed (Rhino MATTRESS_SOURCE; 01 = 26 cm, 02 = 22 cm): mm, x = lengte vanaf
+        # voeteneinde, y = breedte, hoek op de oorsprong. Plaatsen: x0.1 (mm -> cm) en verschuiven; ligt op de latten (H + 1,4).
+        P.append(('matras', 'mattress_glb', {'glb': {'width': int(W), 'length': int(L), 'model': c['mattress']},
+                                             'scale': 0.1, 'translate': [-hl, -hw, H + 1.4], '_ex': (0, 0, 95)}, 'Matras'))
     if c['lattenbodem']:
         n = slat_count(L); step = (L - 8 - 7) / (n - 1)
         for i in range(n):

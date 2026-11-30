@@ -6,7 +6,7 @@
 // daarna toCreasedNormals(geom, 30°). Schaal de groep naar meters (0.01) en draai Z-omhoog naar Y-omhoog (rotation.x = -PI/2).
 
 export type Bp = [number, number][];
-export interface Spec { x?: Bp; y?: Bp; z?: Bp; mirrorY?: boolean; explode?: [number, number, number]; _ex?: [number, number, number] }
+export interface Spec { x?: Bp; y?: Bp; z?: Bp; mirrorY?: boolean; glb?: { width: number; length: number; model: '01' | '02' }; scale?: number; translate?: [number, number, number]; explode?: [number, number, number]; _ex?: [number, number, number] }
 export const ROTATE_180 = true;
 export type Layer = 'Frame' | 'Hoofdbord' | 'Matras' | 'Lattenbodem' | 'Nachtkastje' | 'Verlichting' | 'Lades';
 export interface Item { name: string; part: string; spec: Spec; layer: Layer }
@@ -14,7 +14,7 @@ export interface Item { name: string; part: string; spec: Spec; layer: Layer }
 export interface Bedframe04Config {
   width: 160 | 180; length: 200 | 210; slat_height: 20 | 25 | 30 | 35 | 40 | 45 | 50;
   color: 'Black' | 'WarmGray' | 'Burgundy';
-  headboard: boolean; lattenbodem: boolean; mattress: '01' | '02' | 'none';
+  headboard: boolean; lattenbodem: boolean; mattress: '01' | '02' | 'none'; // 01 = 26 cm, 02 = 22 cm (zelfde matras als het stapelbed)
   lamp: 'none' | 'tubelight' | 'moonlight' | 'moonlight_small'; lamp_side: 'both' | 'left' | 'right';
   nightstand: 'none' | 'klein' | 'groot' | 'plank04' | 'ns02'; nightstand_left: boolean; nightstand_right: boolean;
   drawers: 'none' | 'front' | 'side'; drawer_side: 'front_left' | 'front_right' | 'back_left' | 'back_right';
@@ -30,7 +30,7 @@ export const FRAME_COLORS: Record<Bedframe04Config['color'], string> = { Black: 
 // Materiaal per onderdeel staat in de GLB: B4_Frame (framekleur), B4_Wood (latten), B4_Mattress, B4_Lamp (emissive).
 
 const REF: Record<string, [number, number, number]> = {
-  frame: [200, 160, 25], headboard: [200, 160, 40], matras01: [200, 160, 25], matras02: [200, 160, 40], lat: [200, 160, 25],
+  frame: [200, 160, 25], headboard: [200, 160, 40], lat: [200, 160, 25],
   ns_klein: [210, 180, 50], ns_groot: [210, 160, 30], ns_plank: [210, 180, 30], ns_02: [200, 160, 40],
   tube_hb: [210, 180, 50], tube_free: [210, 180, 30], moon_hb: [210, 160, 20], moon_free: [210, 180, 45],
   moons_hb: [200, 160, 40], moons_free: [200, 180, 35], lade_front: [210, 180, 50], lade_side_right: [200, 180, 35], lade_side_left: [200, 160, 40],
@@ -77,8 +77,9 @@ export function layout(cfgIn: Partial<Bedframe04Config>): Item[] {
     P.push({ name: fp, part: fp, layer: 'Frame', spec: { x: [[-63.7, -(hl - 36.3)], [63.7, hl - 36.3]], y: [[-43.7, -(hw - 36.3)], [43.7, hw - 36.3]], z: [[5, 5], [12.2, H - 12.8]], _ex: FRAME_PARTS[fp] } });
   if (c.headboard) P.push({ name: 'headboard', part: 'headboard', layer: 'Hoofdbord', spec: { x: [[-100, -hl]], y: [[-43.7, -(hw - 36.3)], [43.7, hw - 36.3]], z: [[40, H]], _ex: [-45, 0, 25] } });
   if (c.mattress === '01' || c.mattress === '02') {
-    const Hr = REF['matras' + c.mattress][2];
-    P.push({ name: 'matras', part: 'matras' + c.mattress, layer: 'Matras', spec: { x: [[-80, -(hl - 20)], [80, hl - 20]], y: [[-60, -(hw - 20)], [60, hw - 20]], z: [[Hr, H]], _ex: [0, 0, 95] } });
+    // Zelfde Robuust-matras als het stapelbed (mattress_<B>x<L>_<model>.glb, mm, x = lengte vanaf voeteneinde, hoek op oorsprong).
+    // Geen deform: schaal 0.1 (mm -> cm) en verschuif met spec.translate (cm); ligt op de latten (H + 1,4).
+    P.push({ name: 'matras', part: 'mattress_glb', layer: 'Matras', spec: { glb: { width: W, length: L, model: c.mattress }, scale: 0.1, translate: [-hl, -hw, H + 1.4], _ex: [0, 0, 95] } });
   }
   if (c.lattenbodem) {
     const n = slatCount(L), step = (L - 8 - 7) / (n - 1);
