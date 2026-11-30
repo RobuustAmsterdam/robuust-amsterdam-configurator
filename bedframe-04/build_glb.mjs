@@ -11,10 +11,11 @@ const mats={}; for(const [n,[r,g,b,m,ro]] of Object.entries(MATS)){mats[n]=doc.c
 const matOf=k=>k.startsWith('lat_')?'B4_Wood':k.startsWith('matras')?'B4_Mattress':(/^(tube|moon|moons)_(hb|free)_(pos|neg)$/.test(k)?'B4_Lamp':'B4_Frame');
 for(const [k,g] of Object.entries(lib)){
   const prim=doc.createPrimitive().setAttribute('POSITION',doc.createAccessor().setType('VEC3').setArray(new Float32Array(g.p)).setBuffer(buf))
+    .setAttribute('NORMAL',doc.createAccessor().setType('VEC3').setArray(new Float32Array(g.n)).setBuffer(buf))
     .setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint32Array(g.i)).setBuffer(buf)).setMaterial(mats[matOf(k)]);
   scene.addChild(doc.createNode(k).setMesh(doc.createMesh(k).addPrimitive(prim)));
 }
-doc.getRoot().getAsset().extras={units:'cm',up:'Z',origin:'midden bed, hoofdeinde -X, links (liggend) = +Y',reference:'part = referentiegeometrie; vervorm met bedframe04.ts layout()+deform()',source:'Grasshopper 0409-bedframe-04.gh via rhino/make_library.py + patch_library.py'};
+doc.getRoot().getAsset().extras={units:'cm',up:'Z',origin:'midden bed, hoofdeinde -X, links (liggend) = +Y',reference:'part = referentiegeometrie met gewogen normalen; vervorm met bedframe04.ts layout()+deform()+deformNormals(); normalen NIET herberekenen',source:'Grasshopper 0409-bedframe-04.gh via rhino/make_library.py + patch_library.py'};
 await doc.transform(dedup(), prune(), meshopt({encoder:MeshoptEncoder, level:'medium', quantizePosition:16}));
 const io=new NodeIO().registerExtensions([EXTMeshoptCompression,KHRMeshQuantization]).registerDependencies({'meshopt.encoder':MeshoptEncoder});
 await io.write('/home/claude/bf04/bf04_parts.glb',doc);

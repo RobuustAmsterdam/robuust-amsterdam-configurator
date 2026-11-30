@@ -46,7 +46,7 @@ export interface Bedframe04Config {
   explode: number;
 }
 export const DEFAULT_CONFIG: Bedframe04Config = {
-  width: 160, length: 200, slat_level: 'standaard', color: 'Black', headboard: false, lattenbodem: true, mattress: '01',
+  width: 160, length: 200, slat_level: 'standaard', color: 'Black', headboard: false, lattenbodem: true, mattress: 'none',
   lamp: 'none', lamp_side: 'both', nightstand: 'none', nightstand_left: true, nightstand_right: true,
   drawers: 'none', drawer_side: 'front_left', explode: 0,
 };
@@ -77,6 +77,24 @@ export function deform(pos: Float32Array | number[], spec: Spec, rotate = ROTATE
   for (let i = 0; i < pos.length; i += 3) {
     const y2 = pw(pos[i + 1], spec.y);
     pos[i] = k * pw(pos[i], spec.x); pos[i + 1] = k * (spec.mirrorY ? -y2 : y2); pos[i + 2] = pw(pos[i + 2], spec.z);
+  }
+}
+/** Lokale rekfactor van pw() op t (1 buiten de breekpunten). */
+export function pwSlope(t: number, bps?: Bp): number {
+  if (!bps || bps.length < 2 || t <= bps[0][0] || t >= bps[bps.length - 1][0]) return 1;
+  for (let i = 0; i < bps.length - 1; i++) { const [r0, g0] = bps[i], [r1, g1] = bps[i + 1]; if (t <= r1) return (g1 - g0) / (r1 - r0); }
+  return 1;
+}
+/** Normalen mee laten veranderen met deform(): `orig` = de ONvervormde posities, `nrm` wordt in place aangepast.
+ *  Gebruik de normalen uit de GLB (gewogen normalen: vlakke delen exact vlak, afrondingen vloeiend) — NIET opnieuw berekenen. */
+export function deformNormals(orig: ArrayLike<number>, nrm: Float32Array | number[], spec: Spec, rotate = ROTATE_180): void {
+  const k = rotate ? -1 : 1;
+  for (let i = 0; i < nrm.length; i += 3) {
+    let a = nrm[i] / pwSlope(orig[i], spec.x), b = nrm[i + 1] / pwSlope(orig[i + 1], spec.y);
+    const c = nrm[i + 2] / pwSlope(orig[i + 2], spec.z);
+    if (spec.mirrorY) b = -b;
+    const l = Math.hypot(a, b, c) || 1;
+    nrm[i] = k * a / l; nrm[i + 1] = k * b / l; nrm[i + 2] = c / l;
   }
 }
 /** Onderdelen van het frame met hun uit-elkaar-richting (cm, GH-coordinaten: h=hoofd, v=voet, l=+Y, r=-Y). */

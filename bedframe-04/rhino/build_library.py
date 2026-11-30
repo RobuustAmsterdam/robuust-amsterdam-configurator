@@ -37,12 +37,18 @@ for p in fr.split(only_watertight=False):
     groups.setdefault(k,[]).append(p)
 for k,ps in sorted(groups.items()):
     m=trimesh.util.concatenate(ps); L[k]=(m.vertices,m.faces); print('%-24s %5d'%(k,len(m.faces)), np.round(m.bounds.flatten(),1))
-pickle.dump(L,open('lib.pkl','wb'))
+# gewogen normalen (vlakke delen exact vlak, afrondingen vloeiend); hoekpunten gesplitst per normaal
+import weighted_normals
+NRM={}
+for k,(V,F) in list(L.items()):
+    V2,F2,N2=weighted_normals.compute(np.asarray(V,float),np.asarray(F))
+    L[k]=(V2,F2); NRM[k]=N2
+pickle.dump(L,open('lib.pkl','wb')); pickle.dump(NRM,open('lib_normals.pkl','wb'))
 f=r.File3dm(); f.Settings.ModelUnitSystem=r.UnitSystem.Centimeters
 for k,(V,F) in L.items():
     rm=r.Mesh()
     for p in V: rm.Vertices.Add(float(p[0]),float(p[1]),float(p[2]))
     for a,b,c in F: rm.Faces.AddFace(int(a),int(b),int(c))
-    rm.Normals.ComputeNormals(); rm.Compact()
+    for n in NRM[k]: rm.Normals.Add(float(n[0]),float(n[1]),float(n[2]))
     at=r.ObjectAttributes(); at.Name=k; f.Objects.AddMesh(rm,at)
 f.Write('bf04_library.3dm',7); print('onderdelen',len(L))

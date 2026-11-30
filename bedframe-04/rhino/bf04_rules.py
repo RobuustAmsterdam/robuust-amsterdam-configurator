@@ -23,7 +23,7 @@ REF = {  # onderdeel -> (L, W, H) van de GH-variant waaruit het komt
 DEFAULT_CONFIG = {
  "width": 160, "length": 200,                           # matrasmaat (cm); frame = +2 cm, altijd 38 cm hoog
  "slat_level": "standaard",                             # lattenbodem "standaard" (24 cm) | "hoog" (+5 cm, op interne steunbalken) "color": "Black",
- "headboard": False, "lattenbodem": True, "mattress": "01",          # "01" (26 cm, stapelbed-matras) | "02" (21 cm, golf-stiksels) | "none"
+ "headboard": False, "lattenbodem": True, "mattress": "none",          # "01" (26 cm, stapelbed-matras) | "02" (21 cm, golf-stiksels) | "none"
  "lamp": "none", "lamp_side": "both",                                 # none|tubelight|moonlight|moonlight_small ; both|left|right
  "nightstand": "none", "nightstand_left": True, "nightstand_right": True,  # none|klein|groot|plank04|ns02
  "drawers": "none", "drawer_side": "front_left",                      # none|front|side ; front_left|front_right|back_left|back_right
@@ -46,6 +46,25 @@ def deform(verts, spec, rotate=ROTATE_180):
     for (x, y, z) in verts:
         y2 = pw(y, sy)
         out.append((k * pw(x, sx), k * (-y2 if my else y2), pw(z, sz)))
+    return out
+
+def pw_slope(t, bps):
+    if not bps or len(bps) < 2: return 1.0
+    if t <= bps[0][0] or t >= bps[-1][0]: return 1.0
+    for (r0, g0), (r1, g1) in zip(bps, bps[1:]):
+        if t <= r1: return (g1 - g0) / (r1 - r0)
+    return 1.0
+
+def deform_normals(verts, normals, spec, rotate=ROTATE_180):
+    """Normalen mee laten veranderen met deform(): inverse-transponent van de lokale rek per as, spiegeling en rotatie."""
+    sx, sy, sz, my = spec.get('x', []), spec.get('y', []), spec.get('z', []), spec.get('mirror_y', False)
+    k = -1.0 if rotate else 1.0
+    out = []
+    for (x, y, z), (nx, ny, nz) in zip(verts, normals):
+        a, b, c = nx / pw_slope(x, sx), ny / pw_slope(y, sy), nz / pw_slope(z, sz)
+        if my: b = -b
+        l = (a * a + b * b + c * c) ** 0.5 or 1.0
+        out.append((k * a / l, k * b / l, c / l))
     return out
 
 FRAME_PARTS = {  # onderdeel -> uit-elkaar-richting (cm, GH-coordinaten: h=hoofd -X, v=voet +X, l=+Y, r=-Y)
