@@ -97,10 +97,9 @@ export function deformNormals(orig: ArrayLike<number>, nrm: Float32Array | numbe
     nrm[i] = k * a / l; nrm[i + 1] = k * b / l; nrm[i + 2] = c / l;
   }
 }
-/** Onderdelen van het frame met hun uit-elkaar-richting (cm, GH-coordinaten: h=hoofd, v=voet, l=+Y, r=-Y). */
+/** Onderdelen van het frame (hoekpoot incl. vastgelast hoekprofiel) met hun uit-elkaar-richting (cm, GH-coordinaten: h=hoofd, v=voet, l=+Y, r=-Y). */
 export const FRAME_PARTS: Record<string, [number, number, number]> = {
   frame_hoek_hl: [-25, 25, 0], frame_hoek_hr: [-25, -25, 0], frame_hoek_vl: [25, 25, 0], frame_hoek_vr: [25, -25, 0],
-  frame_hoekplaat_hl: [-12, 12, 32], frame_hoekplaat_hr: [-12, -12, 32], frame_hoekplaat_vl: [12, 12, 32], frame_hoekplaat_vr: [12, -12, 32],
   frame_ligger_zij_l: [0, 32, 10], frame_ligger_zij_r: [0, -32, 10], frame_ligger_kop_h: [-32, 0, 10], frame_ligger_kop_v: [32, 0, 10],
   frame_middenligger: [0, 0, 18], frame_middenpoot: [0, 0, 0],
 };
@@ -135,7 +134,7 @@ export function layout(cfgIn: Partial<Bedframe04Config>): Item[] {
   const hl = Lf / 2, hw = Wf / 2;
   const P: Item[] = [];
   for (const fp of Object.keys(FRAME_PARTS).sort()) {
-    const Hp = fp.startsWith('frame_hoekplaat_') || fp === 'frame_middenligger' || fp === 'frame_middenpoot' ? Hs : H;
+    const Hp = fp === 'frame_middenligger' || fp === 'frame_middenpoot' ? Hs : H; // hoekprofiel zit vast in de poot (H)
     P.push({ name: fp, part: fp, layer: 'Frame', spec: { x: [[-63.7, -(hl - 36.3)], [63.7, hl - 36.3]], y: [[-43.7, -(hw - 36.3)], [43.7, hw - 36.3]], z: [[5, 5], [12.2, Hp - 12.8]], _ex: FRAME_PARTS[fp] } });
   }
   if (Hs > H) { // interne steunbalken langs de binnenkant van de zijliggers; latten vallen erop

@@ -29,7 +29,7 @@ for p in fr.split(only_watertight=False):
     c=p.bounds.mean(0); n=len(p.faces); sx='v' if c[0]>0 else 'h'; sy='l' if c[1]>0 else 'r'   # h=hoofd(-X) v=voet(+X), l=+Y r=-Y
     if n==4210: k='frame_middenpoot'
     elif n==2778: k='frame_middenligger'
-    elif n==1834: k='frame_hoekplaat_'+sx+sy
+    elif n==1834: k='frame_hoek_'+sx+sy        # hoekprofiel (lattensteun) is vastgelast in de poot
     elif abs(c[0])>=60 and abs(c[1])>=40: k='frame_hoek_'+sx+sy
     elif abs(c[1])>70: k='frame_ligger_zij_'+sy
     elif abs(c[0])>90: k='frame_ligger_kop_'+sx

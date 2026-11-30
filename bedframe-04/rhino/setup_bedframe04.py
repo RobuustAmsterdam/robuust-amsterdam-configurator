@@ -84,9 +84,8 @@ def deform_normals(verts, normals, spec, rotate=ROTATE_180):
         out.append((k * a / l, k * b / l, c / l))
     return out
 
-FRAME_PARTS = {  # onderdeel -> uit-elkaar-richting (cm, GH-coordinaten: h=hoofd -X, v=voet +X, l=+Y, r=-Y)
+FRAME_PARTS = {  # onderdeel -> uit-elkaar-richting (hoekpoot incl. vastgelast hoekprofiel) (cm, GH-coordinaten: h=hoofd -X, v=voet +X, l=+Y, r=-Y)
  'frame_hoek_hl': (-25, 25, 0), 'frame_hoek_hr': (-25, -25, 0), 'frame_hoek_vl': (25, 25, 0), 'frame_hoek_vr': (25, -25, 0),
- 'frame_hoekplaat_hl': (-12, 12, 32), 'frame_hoekplaat_hr': (-12, -12, 32), 'frame_hoekplaat_vl': (12, 12, 32), 'frame_hoekplaat_vr': (12, -12, 32),
  'frame_ligger_zij_l': (0, 32, 10), 'frame_ligger_zij_r': (0, -32, 10), 'frame_ligger_kop_h': (-32, 0, 10), 'frame_ligger_kop_v': (32, 0, 10),
  'frame_middenligger': (0, 0, 18), 'frame_middenpoot': (0, 0, -0.0)}
 
@@ -129,7 +128,7 @@ def layout(cfg):
     P = []
     # frame: hoekmodules vast, liggers rekken, staander rekt in z
     for fp in sorted(FRAME_PARTS):
-        Hp = Hs if (fp.startswith('frame_hoekplaat_') or fp in ('frame_middenligger', 'frame_middenpoot')) else H
+        Hp = Hs if fp in ('frame_middenligger', 'frame_middenpoot') else H   # hoekprofiel zit vast in de poot (H)
         P.append((fp, fp, {'x': [(-63.7, -(hl - 36.3)), (63.7, hl - 36.3)], 'y': [(-43.7, -(hw - 36.3)), (43.7, hw - 36.3)],
                            'z': [(5, 5), (12.2, Hp - 12.8)], '_ex': FRAME_PARTS[fp]}, 'Frame'))
     if Hs > H:  # interne steunbalken langs de binnenkant van de zijliggers; latten vallen erop (middenligger gaat mee omhoog)
