@@ -4,9 +4,9 @@
 #  - tubelight volgens de GH-brep Lamp 01 (fix_tube)
 #  - ladebodems
 import pickle, numpy as np, trimesh, rhino3dm as r
-import fix_headboard, fix_tube
+import fix_headboard, fix_tube, fix_moon
 L=pickle.load(open('lib_orig.pkl','rb'))
-fix_headboard.run(L); fix_tube.run(L)
+fix_headboard.run(L); fix_tube.run(L); fix_moon.run(L)
 for k in ('matras01','matras02'): L.pop(k, None)   # matras = stapelbed-matras (mattress_meshes / GLB)
 # ladebodems (bak = deel met 32 vlakken is een rand zonder bodem)
 for name in ['lade_front','lade_side_right','lade_side_left']:

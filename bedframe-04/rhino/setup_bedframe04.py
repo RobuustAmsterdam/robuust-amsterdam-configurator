@@ -297,7 +297,6 @@ CONFIG_UI = r'''
 const cfg = Object.assign({}, value || {});
 const G = [
  ["Matrasmaat (frame +2 cm)", [["width","Breedte",[[160,"160"],[180,"180"]]], ["length","Lengte",[[200,"200"],[210,"210"]]]]],
- ["Basis lattenbodem (cm) · frame = +14", [["slat_height","",[[20,"20"],[24,"24 · frame 38"],[30,"30"],[35,"35"],[40,"40"],[45,"45"],[50,"50"]]]]],
  ["Kleur", [["color","",[["Black","Zwart"],["WarmGray","Warm grijs"],["Burgundy","Bordeaux"]]]]],
  ["Hoofdbord & bodem", [["headboard","Hoofdbord",[[false,"Nee"],[true,"Ja"]]], ["lattenbodem","Lattenbodem",[[true,"Ja"],[false,"Nee"]]], ["mattress","Matras",[["none","Geen"],["01","Matras 01 (26 cm)"],["02","Matras 02 (21 cm, golf)"]]]]],
  ["Verlichting", [["lamp","Lamp",[["none","Geen"],["tubelight","Tubelight"],["moonlight","Moonlight"],["moonlight_small","Moonlight klein"]]], ["lamp_side","Zijde",[["both","Beide"],["left","Links"],["right","Rechts"]]]]],
@@ -356,6 +355,7 @@ if old:
     except Exception: pass
 if os.path.exists(cfg_file):
     merged.update(json.load(open(cfg_file)))
+merged["slat_height"] = 24   # vaste maat: basis lattenbodem 24 cm, frame 38 cm
 DOC.Strings.SetString(SECTION, "parameter:bed04_config", json.dumps(merged))
 DOC.Strings.SetString(SECTION, "parameter-ui:bed04_config", CONFIG_UI)
 DOC.Strings.SetString(SECTION, "parameter-ui:$page", PAGE_UI)
