@@ -7,7 +7,15 @@ import pickle, numpy as np, trimesh, rhino3dm as r
 import fix_headboard, fix_tube, fix_moon
 L=pickle.load(open('lib_orig.pkl','rb'))
 fix_headboard.run(L); fix_tube.run(L); fix_moon.run(L)
-for k in ('matras01','matras02'): L.pop(k, None)   # matras = stapelbed-matras (mattress_meshes / GLB)
+for k in ('matras01','matras02'): L.pop(k, None)
+# hoofdbord: staanders zijn losse onderdelen (+ hun kleine bevestigingsdelen), paneel apart
+V,F=L.pop('headboard'); hb=trimesh.Trimesh(V,F,process=True); grp={'headboard_paneel':[],'headboard_staander_pos':[],'headboard_staander_neg':[]}
+for p in hb.split(only_watertight=False):
+    w=p.bounds[1][1]-p.bounds[0][1]
+    if w > 60: grp['headboard_paneel'].append(p)
+    else: grp['headboard_staander_'+('pos' if p.bounds.mean(0)[1] > 0 else 'neg')].append(p)
+for k,ps in grp.items():
+    m=trimesh.util.concatenate(ps); L[k]=(m.vertices,m.faces); print(k,len(ps),'delen', np.round(m.bounds.flatten(),1))   # matras = stapelbed-matras (mattress_meshes / GLB)
 # ladebodems (bak = deel met 32 vlakken is een rand zonder bodem)
 for name in ['lade_front','lade_side_right','lade_side_left']:
     V,F=L[name]; m=trimesh.Trimesh(V,F,process=True)

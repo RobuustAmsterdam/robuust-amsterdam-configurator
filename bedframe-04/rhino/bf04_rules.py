@@ -84,7 +84,7 @@ def stage_of(name, layer):
     if name in ('frame_middenligger', 'frame_middenpoot'): return 3, 'build'
     if name.startswith('frame_hoekplaat_'): return 4, 'build'
     if layer == 'Lattenbodem': return 5, 'build'
-    if layer == 'Hoofdbord': return 6, 'drop'
+    if layer == 'Hoofdbord': return (6.5 if name == 'headboard_paneel' else 6), 'drop'   # eerst staanders, dan paneel
     if layer == 'Lades': return 7, 'slide'
     if layer == 'Nachtkastje': return 8, 'slide'
     if layer == 'Verlichting' or name.startswith('lampkap_'): return 9, 'magnet'
@@ -124,8 +124,11 @@ def layout(cfg):
             P.append(('frame_steunbalk_' + side, 'balk', {'x': [(0, -(hl - 0.6)), (1, hl - 0.6)], 'y': [(0, y0), (1, y1)],
                                                          'z': [(0, zb - BALK), (1, zb)], '_ex': (0, sg * 22, 14)}, 'Frame'))
     if c['headboard']:
-        P.append(('headboard', 'headboard', {'x': [(-100, -hl)], 'y': [(-43.7, -(hw - 36.3)), (43.7, hw - 36.3)],
-                                             'z': [(50, H + 10), (100, HEADBOARD_TOP - 5.4)], '_ex': (-45, 0, 25)}, 'Hoofdbord'))
+        # staanders (links/rechts) en paneel zijn losse onderdelen
+        for nm, part, ex in (('headboard_staander_l', 'headboard_staander_pos', (-40, 18, 20)), ('headboard_staander_r', 'headboard_staander_neg', (-40, -18, 20)),
+                             ('headboard_paneel', 'headboard_paneel', (-55, 0, 45))):
+            P.append((nm, part, {'x': [(-100, -hl)], 'y': [(-43.7, -(hw - 36.3)), (43.7, hw - 36.3)],
+                                 'z': [(50, H + 10), (100, HEADBOARD_TOP - 5.4)], '_ex': ex}, 'Hoofdbord'))
     if c['mattress'] in ('01', '02'):
         # Zelfde Robuust-matras als het stapelbed (Rhino MATTRESS_SOURCE; 01 = 26 cm, 02 = 22 cm): mm, x = lengte vanaf
         # voeteneinde, y = breedte, hoek op de oorsprong. Plaatsen: x0.1 (mm -> cm) en verschuiven; ligt op de latten (H + 1,4).

@@ -116,7 +116,7 @@ export function stageOf(name: string, layer: Layer): [number, NonNullable<Spec['
   if (name === 'frame_middenligger' || name === 'frame_middenpoot') return [3, 'build'];
   if (name.startsWith('frame_hoekplaat_')) return [4, 'build'];
   if (layer === 'Lattenbodem') return [5, 'build'];
-  if (layer === 'Hoofdbord') return [6, 'drop'];
+  if (layer === 'Hoofdbord') return [name === 'headboard_paneel' ? 6.5 : 6, 'drop']; // eerst staanders, dan paneel
   if (layer === 'Lades') return [7, 'slide'];
   if (layer === 'Nachtkastje') return [8, 'slide'];
   if (layer === 'Verlichting' || name.startsWith('lampkap_')) return [9, 'magnet'];
@@ -151,7 +151,10 @@ export function layout(cfgIn: Partial<Bedframe04Config>): Item[] {
       P.push({ name: 'frame_steunbalk_' + side, part: 'balk', layer: 'Frame', spec: { x: [[0, -(hl - 0.6)], [1, hl - 0.6]], y: [[0, y0], [1, y1]], z: [[0, zb - BALK], [1, zb]], _ex: [0, sg * 22, 14] } });
     }
   }
-  if (c.headboard) P.push({ name: 'headboard', part: 'headboard', layer: 'Hoofdbord', spec: { x: [[-100, -hl]], y: [[-43.7, -(hw - 36.3)], [43.7, hw - 36.3]], z: [[50, H + 10], [100, HEADBOARD_TOP - 5.4]], _ex: [-45, 0, 25] } });
+  if (c.headboard) // staanders (links/rechts) en paneel zijn losse onderdelen
+    for (const [name, part, ex] of [['headboard_staander_l', 'headboard_staander_pos', [-40, 18, 20]], ['headboard_staander_r', 'headboard_staander_neg', [-40, -18, 20]],
+      ['headboard_paneel', 'headboard_paneel', [-55, 0, 45]]] as [string, string, [number, number, number]][])
+      P.push({ name, part, layer: 'Hoofdbord', spec: { x: [[-100, -hl]], y: [[-43.7, -(hw - 36.3)], [43.7, hw - 36.3]], z: [[50, H + 10], [100, HEADBOARD_TOP - 5.4]], _ex: ex } });
   if (c.mattress === '01' || c.mattress === '02') {
     // Robuust-matras (mm, x = lengte vanaf voeteneinde, hoek op oorsprong): 01 = stapelbed-GLB, 02 = golf-GLB (spec.glb.file).
     // Geen deform: schaal 0.1 (mm -> cm) en verschuif met spec.translate (cm); ligt op de latten (H + 1,4).
