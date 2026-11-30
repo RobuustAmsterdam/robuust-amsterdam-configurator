@@ -15,6 +15,13 @@ for name in ['lade_front','lade_side_right','lade_side_left']:
     (x0,y0,z0),(x1,y1,z1)=bak.bounds
     b=trimesh.creation.box(bounds=[[x0+0.05,y0+0.05,z0],[x1-0.05,y1-0.05,z0+0.6]])
     m2=trimesh.util.concatenate([trimesh.Trimesh(V,F,process=False),b]); L[name]=(m2.vertices,m2.faces)
+# lades: windingsrichting per deel consistent naar buiten (anders verdwijnen zij- en achterwand bij FrontSide-rendering)
+for name in ['lade_front','lade_side_right','lade_side_left']:
+    V,F=L[name]; parts=trimesh.Trimesh(V,F,process=True).split(only_watertight=False)
+    for p in parts: trimesh.repair.fix_normals(p, multibody=True)
+    m=trimesh.util.concatenate(parts); L[name]=(m.vertices,m.faces)
+# eenheidsblok voor gegenereerde balken (deform met 2 breekpunten per as: 0 -> min, 1 -> max)
+b=trimesh.creation.box(bounds=[[0,0,0],[1,1,1]]); L['balk']=(b.vertices,b.faces)
 # frame opsplitsen (referentie 200x160): hoeken |x|>=63.7 & |y|>=43.7
 V,F=L.pop('frame'); fr=trimesh.Trimesh(V,F,process=True)
 groups={}

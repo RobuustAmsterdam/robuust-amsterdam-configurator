@@ -13,8 +13,9 @@ Getoetst tegen 11 Grasshopper-varianten: afwijking < 1 cm (`vergelijk_gh_vs_rhin
 | | |
 |---|---|
 | Frame breedte / lengte | matrasmaat + 2 cm |
-| Basis lattenbodem | 24 cm (instelbaar) |
-| Bovenkant frame | basis + 14 → 38 cm |
+| Lattenbodem | standaard 24 cm, of +5 cm ("hoog") op interne steunbalken 3×3 cm |
+| Bovenkant frame | altijd 38 cm |
+| Matras | geschaald tot 1,5 cm speling rondom binnen de zijplaten |
 | Hoofdbord | 90 cm vanaf de grond |
 
 ## Opties

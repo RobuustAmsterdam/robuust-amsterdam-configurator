@@ -8,20 +8,35 @@
 export type Bp = [number, number][];
 export interface Spec { x?: Bp; y?: Bp; z?: Bp; mirrorY?: boolean; glb?: { width: number; length: number; model: '01' | '02'; file: string };
   /** Opbouwvolgorde (1 = eerst) en binnenkomst: build = vanaf de vloer, drop = van boven, slide = van buiten beeld, magnet = aanvliegen + vastklikken. */
-  stage?: number; entry?: 'build' | 'drop' | 'slide' | 'magnet'; scale?: number; translate?: [number, number, number]; explode?: [number, number, number]; _ex?: [number, number, number] }
+  stage?: number; entry?: 'build' | 'drop' | 'slide' | 'magnet'; scale?: [number, number, number]; translate?: [number, number, number]; explode?: [number, number, number]; _ex?: [number, number, number] }
 export const ROTATE_180 = true;
 /** Frame = matrasmaat + 2 cm (breedte en lengte). */
 export const FRAME_EXTRA = 2;
 /** Bovenkant hoofdbord vanaf de grond (cm). */
 export const HEADBOARD_TOP = 90;
+/** Onderkant latten bij "standaard" (cm); frame is altijd 38 cm. */
+export const SLAT_BASE = 24;
+/** "hoog" = lattenbodem 5 cm hoger op interne steunbalken (poten/frame blijven gelijk). */
+export const SLAT_HIGH = 5;
+/** Speling rondom de matras binnen de zijplaten (cm). */
+export const MATTRESS_GAP = 1.5;
+/** Interne steunbalk 3 x 3 cm. */
+export const BALK = 3;
+/** Buitenmaten matras-GLB's (cm, lokaal: minX, minY, minZ, maxX, maxY, maxZ) incl. bies. */
+export const MATTRESS_BBOX: Record<string, [number, number, number, number, number, number]> = {
+  mattress_160x200_01: [-0.73, -0.9, 0.06, 200.5, 160.9, 26.33], mattress_160x210_01: [-0.73, -0.9, 0.05, 210.5, 160.9, 26.32],
+  mattress_180x200_01: [-0.73, -0.91, 0.06, 200.5, 180.91, 26.33], mattress_180x210_01: [-0.73, -0.91, 0.05, 210.5, 180.91, 26.32],
+  mattress_160x200_golf: [-0.65, -0.65, 0.01, 200.65, 160.65, 21.3], mattress_160x210_golf: [-0.65, -0.66, 0.0, 210.65, 160.66, 21.3],
+  mattress_180x200_golf: [-0.65, -0.65, 0.01, 200.65, 180.65, 21.3], mattress_180x210_golf: [-0.65, -0.65, 0.0, 210.65, 180.65, 21.3],
+};
 export type Layer = 'Frame' | 'Hoofdbord' | 'Matras' | 'Lattenbodem' | 'Nachtkastje' | 'Verlichting' | 'Lades';
 export interface Item { name: string; part: string; spec: Spec; layer: Layer }
 
 export interface Bedframe04Config {
   /** Matrasmaat (cm); het frame is 2 cm groter. */
   width: 160 | 180; length: 200 | 210;
-  /** Basis lattenbodem (onderkant latten) in cm; standaard 24 -> bovenkant frame 38 cm (= basis + 14). */
-  slat_height: number;
+  /** Lattenbodem: 'standaard' (24 cm) of 'hoog' (+5 cm op interne steunbalken). Frame blijft 38 cm. */
+  slat_level: 'standaard' | 'hoog';
   color: 'Black' | 'WarmGray' | 'Burgundy';
   headboard: boolean; lattenbodem: boolean; mattress: '01' | '02' | 'none'; // 01 = stapelbed-matras 26 cm; 02 = golf-matras 21 cm (glb.file = mattress_<B>x<L>_golf)
   lamp: 'none' | 'tubelight' | 'moonlight' | 'moonlight_small'; lamp_side: 'both' | 'left' | 'right';
@@ -31,7 +46,7 @@ export interface Bedframe04Config {
   explode: number;
 }
 export const DEFAULT_CONFIG: Bedframe04Config = {
-  width: 160, length: 200, slat_height: 24, color: 'Black', headboard: false, lattenbodem: true, mattress: '01',
+  width: 160, length: 200, slat_level: 'standaard', color: 'Black', headboard: false, lattenbodem: true, mattress: '01',
   lamp: 'none', lamp_side: 'both', nightstand: 'none', nightstand_left: true, nightstand_right: true,
   drawers: 'none', drawer_side: 'front_left', explode: 0,
 };
@@ -73,7 +88,7 @@ export const FRAME_PARTS: Record<string, [number, number, number]> = {
 };
 export function stageOf(name: string, layer: Layer): [number, NonNullable<Spec['entry']>] {
   if (name.startsWith('frame_hoek_')) return [1, 'build'];
-  if (name.startsWith('frame_ligger_')) return [2, 'build'];
+  if (name.startsWith('frame_ligger_') || name.startsWith('frame_steunbalk_')) return [2, 'build'];
   if (name === 'frame_middenligger' || name === 'frame_middenpoot') return [3, 'build'];
   if (name.startsWith('frame_hoekplaat_')) return [4, 'build'];
   if (layer === 'Lattenbodem') return [5, 'build'];
@@ -97,23 +112,40 @@ export const slatCount = (L: number) => Math.round((L - 8) / 12);
 export function layout(cfgIn: Partial<Bedframe04Config>): Item[] {
   const c = { ...DEFAULT_CONFIG, ...cfgIn };
   const L = +c.length, W = +c.width, Lf = L + FRAME_EXTRA, Wf = W + FRAME_EXTRA;
-  const H = +c.slat_height + 0.6; // interne GH-referentiehoogte (latten liggen op H - 0,6)
+  const H = SLAT_BASE + 0.6; // frame (poten, liggers, hoofdbord): vast, bovenkant 38 cm
+  const Hs = H + (c.slat_level === 'hoog' ? SLAT_HIGH : 0); // lattenbodem-niveau (latten liggen op Hs - 0,6)
   const hl = Lf / 2, hw = Wf / 2;
   const P: Item[] = [];
-  for (const fp of Object.keys(FRAME_PARTS).sort())
-    P.push({ name: fp, part: fp, layer: 'Frame', spec: { x: [[-63.7, -(hl - 36.3)], [63.7, hl - 36.3]], y: [[-43.7, -(hw - 36.3)], [43.7, hw - 36.3]], z: [[5, 5], [12.2, H - 12.8]], _ex: FRAME_PARTS[fp] } });
+  for (const fp of Object.keys(FRAME_PARTS).sort()) {
+    const Hp = fp.startsWith('frame_hoekplaat_') || fp === 'frame_middenligger' || fp === 'frame_middenpoot' ? Hs : H;
+    P.push({ name: fp, part: fp, layer: 'Frame', spec: { x: [[-63.7, -(hl - 36.3)], [63.7, hl - 36.3]], y: [[-43.7, -(hw - 36.3)], [43.7, hw - 36.3]], z: [[5, 5], [12.2, Hp - 12.8]], _ex: FRAME_PARTS[fp] } });
+  }
+  if (Hs > H) { // interne steunbalken langs de binnenkant van de zijliggers; latten vallen erop
+    const zb = Hs - 0.6;
+    for (const [side, sg] of [['l', 1], ['r', -1]] as [string, number][]) {
+      const [y0, y1] = [sg * (hw - 0.6), sg * (hw - 0.6 - BALK)].sort((a, b) => a - b);
+      P.push({ name: 'frame_steunbalk_' + side, part: 'balk', layer: 'Frame', spec: { x: [[0, -(hl - 0.6)], [1, hl - 0.6]], y: [[0, y0], [1, y1]], z: [[0, zb - BALK], [1, zb]], _ex: [0, sg * 22, 14] } });
+    }
+  }
   if (c.headboard) P.push({ name: 'headboard', part: 'headboard', layer: 'Hoofdbord', spec: { x: [[-100, -hl]], y: [[-43.7, -(hw - 36.3)], [43.7, hw - 36.3]], z: [[50, H + 10], [100, HEADBOARD_TOP - 5.4]], _ex: [-45, 0, 25] } });
   if (c.mattress === '01' || c.mattress === '02') {
     // Robuust-matras (mm, x = lengte vanaf voeteneinde, hoek op oorsprong): 01 = stapelbed-GLB, 02 = golf-GLB (spec.glb.file).
     // Geen deform: schaal 0.1 (mm -> cm) en verschuif met spec.translate (cm); ligt op de latten (H + 1,4).
-    P.push({ name: 'matras', part: 'mattress_glb', layer: 'Matras', spec: { glb: { width: W, length: L, model: c.mattress, file: `mattress_${W}x${L}_${c.mattress === '01' ? '01' : 'golf'}` }, scale: 0.1, translate: [-L / 2, -W / 2, H + 1.4], _ex: [0, 0, 95] } });
+    P.push({ name: 'matras', part: 'mattress_glb', layer: 'Matras', spec: { glb: { width: W, length: L, model: c.mattress, file: `mattress_${W}x${L}_${c.mattress === '01' ? '01' : 'golf'}` }, scale: [0.1, 0.1, 0.1], translate: [-L / 2, -W / 2, Hs + 1.4], _ex: [0, 0, 95] } });
+    // passend maken: 1,5 cm speling rondom binnen de zijplaten (binnenmaat = frame - 2 x 0,6)
+    const it = P[P.length - 1], b = MATTRESS_BBOX[it.spec.glb!.file];
+    if (b) {
+      const sx = (Lf - 1.2 - 2 * MATTRESS_GAP) / (b[3] - b[0]), sy = (Wf - 1.2 - 2 * MATTRESS_GAP) / (b[4] - b[1]);
+      it.spec.scale = [0.1 * sx, 0.1 * sy, 0.1];
+      it.spec.translate = [-(b[0] + b[3]) / 2 * sx, -(b[1] + b[4]) / 2 * sy, Hs + 1.4 - b[2]];
+    }
   }
   if (c.lattenbodem) {
     const n = slatCount(Lf), step = (Lf - 8 - 7) / (n - 1);
     for (let i = 0; i < n; i++) {
       const x0 = -(hl - 4) + i * step, id = String(i).padStart(2, '0');
-      P.push({ name: `lat_${id}_r`, part: 'lat_neg', layer: 'Lattenbodem', spec: { x: [[-96, x0]], y: [[-77.88, -(hw - 2.12)], [-0.62, -0.62]], z: [[25, H]], _ex: [0, -6, 55] } });
-      P.push({ name: `lat_${id}_l`, part: 'lat_pos', layer: 'Lattenbodem', spec: { x: [[-96, x0]], y: [[0.62, 0.62], [77.88, hw - 2.12]], z: [[25, H]], _ex: [0, 6, 55] } });
+      P.push({ name: `lat_${id}_r`, part: 'lat_neg', layer: 'Lattenbodem', spec: { x: [[-96, x0]], y: [[-77.88, -(hw - 2.12)], [-0.62, -0.62]], z: [[25, Hs]], _ex: [0, -6, 55] } });
+      P.push({ name: `lat_${id}_l`, part: 'lat_pos', layer: 'Lattenbodem', spec: { x: [[-96, x0]], y: [[0.62, 0.62], [77.88, hw - 2.12]], z: [[25, Hs]], _ex: [0, 6, 55] } });
     }
   }
   const sides: Record<string, string[]> = { both: ['pos', 'neg'], left: ['pos'], right: ['neg'] };

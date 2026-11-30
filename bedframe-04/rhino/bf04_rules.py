@@ -5,13 +5,24 @@
 ROTATE_180 = True
 FRAME_EXTRA = 2.0      # frame = matrasmaat + 2 cm (breedte en lengte)
 HEADBOARD_TOP = 90.0   # bovenkant hoofdbord vanaf de grond (cm)
+SLAT_BASE = 24.0       # onderkant latten bij "standaard" (cm); frame = 38 cm
+SLAT_HIGH = 5.0        # "hoog" = 5 cm hoger
+MATTRESS_GAP = 1.5     # speling rondom de matras binnen de zijplaten (cm)
+BALK = 3.0             # interne steunbalk 3 x 3 cm (bij "hoog")
+# buitenmaten van de matras-GLB's (cm, lokaal: minX, minY, minZ, maxX, maxY, maxZ) incl. bies
+MATTRESS_BBOX = {
+ 'mattress_160x200_01': (-0.73, -0.9, 0.06, 200.5, 160.9, 26.33), 'mattress_160x210_01': (-0.73, -0.9, 0.05, 210.5, 160.9, 26.32),
+ 'mattress_180x200_01': (-0.73, -0.91, 0.06, 200.5, 180.91, 26.33), 'mattress_180x210_01': (-0.73, -0.91, 0.05, 210.5, 180.91, 26.32),
+ 'mattress_160x200_golf': (-0.65, -0.65, 0.01, 200.65, 160.65, 21.3), 'mattress_160x210_golf': (-0.65, -0.66, 0.0, 210.65, 160.66, 21.3),
+ 'mattress_180x200_golf': (-0.65, -0.65, 0.01, 200.65, 180.65, 21.3), 'mattress_180x210_golf': (-0.65, -0.65, 0.0, 210.65, 180.65, 21.3)}
 REF = {  # onderdeel -> (L, W, H) van de GH-variant waaruit het komt
  'frame': (200,160,25), 'headboard': (200,160,40),
  'lat': (200,160,25), 'ns_klein': (210,180,50), 'ns_groot': (210,160,30), 'ns_plank': (210,180,30), 'ns_02': (200,160,40),
  'tube_hb': (210,180,50), 'tube_free': (210,180,30), 'moon_hb': (210,160,20), 'moon_free': (210,180,45),
  'moons_hb': (200,160,40), 'moons_free': (200,180,35), 'lade_front': (210,180,50), 'lade_side_right': (200,180,35), 'lade_side_left': (200,160,40)}
 DEFAULT_CONFIG = {
- "width": 160, "length": 200, "slat_height": 24,       # matrasmaat (cm); slat_height = basis lattenbodem (cm) -> frame 38 cm "color": "Black",
+ "width": 160, "length": 200,                           # matrasmaat (cm); frame = +2 cm, altijd 38 cm hoog
+ "slat_level": "standaard",                             # lattenbodem "standaard" (24 cm) | "hoog" (+5 cm, op interne steunbalken) "color": "Black",
  "headboard": False, "lattenbodem": True, "mattress": "01",          # "01" (26 cm, stapelbed-matras) | "02" (21 cm, golf-stiksels) | "none"
  "lamp": "none", "lamp_side": "both",                                 # none|tubelight|moonlight|moonlight_small ; both|left|right
  "nightstand": "none", "nightstand_left": True, "nightstand_right": True,  # none|klein|groot|plank04|ns02
@@ -48,7 +59,7 @@ def stage_of(name, layer):
     'build' = vanaf de vloer op zijn plek, 'drop' = van boven in beeld zakken, 'slide' = van buiten beeld inschuiven,
     'magnet' = van buiten beeld aanvliegen en vastklikken."""
     if name.startswith('frame_hoek_'): return 1, 'build'
-    if name.startswith('frame_ligger_'): return 2, 'build'
+    if name.startswith('frame_ligger_') or name.startswith('frame_steunbalk_'): return 2, 'build'
     if name in ('frame_middenligger', 'frame_middenpoot'): return 3, 'build'
     if name.startswith('frame_hoekplaat_'): return 4, 'build'
     if layer == 'Lattenbodem': return 5, 'build'
@@ -76,13 +87,21 @@ def layout(cfg):
     # -> bovenkant frame = basis + 14 (24 -> 38 cm); hoofdbord altijd 90 cm vanaf de grond.
     L, W = float(c['length']), float(c['width'])
     Lf, Wf = L + FRAME_EXTRA, W + FRAME_EXTRA
-    H = float(c['slat_height']) + 0.6            # interne GH-referentiehoogte (latten liggen op H - 0,6)
+    H = SLAT_BASE + 0.6                          # frame (poten, liggers, hoofdbord): vast, bovenkant 38 cm
+    Hs = H + (SLAT_HIGH if c.get('slat_level') == 'hoog' else 0.0)   # lattenbodem-niveau (latten liggen op Hs - 0,6)
     hl, hw = Lf / 2, Wf / 2
     P = []
     # frame: hoekmodules vast, liggers rekken, staander rekt in z
     for fp in sorted(FRAME_PARTS):
+        Hp = Hs if (fp.startswith('frame_hoekplaat_') or fp in ('frame_middenligger', 'frame_middenpoot')) else H
         P.append((fp, fp, {'x': [(-63.7, -(hl - 36.3)), (63.7, hl - 36.3)], 'y': [(-43.7, -(hw - 36.3)), (43.7, hw - 36.3)],
-                           'z': [(5, 5), (12.2, H - 12.8)], '_ex': FRAME_PARTS[fp]}, 'Frame'))
+                           'z': [(5, 5), (12.2, Hp - 12.8)], '_ex': FRAME_PARTS[fp]}, 'Frame'))
+    if Hs > H:  # interne steunbalken langs de binnenkant van de zijliggers; latten vallen erop (middenligger gaat mee omhoog)
+        zb = Hs - 0.6
+        for side, sg in (('l', 1), ('r', -1)):
+            y0, y1 = sorted((sg * (hw - 0.6), sg * (hw - 0.6 - BALK)))
+            P.append(('frame_steunbalk_' + side, 'balk', {'x': [(0, -(hl - 0.6)), (1, hl - 0.6)], 'y': [(0, y0), (1, y1)],
+                                                         'z': [(0, zb - BALK), (1, zb)], '_ex': (0, sg * 22, 14)}, 'Frame'))
     if c['headboard']:
         P.append(('headboard', 'headboard', {'x': [(-100, -hl)], 'y': [(-43.7, -(hw - 36.3)), (43.7, hw - 36.3)],
                                              'z': [(50, H + 10), (100, HEADBOARD_TOP - 5.4)], '_ex': (-45, 0, 25)}, 'Hoofdbord'))
@@ -92,13 +111,19 @@ def layout(cfg):
         # 01 = stapelbed-matras (26 cm); 02 = golf-matras (GH "Matras 01", 21 cm) in dezelfde opbouw: bestand mattress_<B>x<L>_golf
         P.append(('matras', 'mattress_glb', {'glb': {'width': int(W), 'length': int(L), 'model': c['mattress'],
                                                      'file': 'mattress_%dx%d_%s' % (W, L, '01' if c['mattress'] == '01' else 'golf')},
-                                             'scale': 0.1, 'translate': [-L / 2, -W / 2, H + 1.4], '_ex': (0, 0, 95)}, 'Matras'))
+                                             'scale': 0.1, 'translate': [-L / 2, -W / 2, Hs + 1.4], '_ex': (0, 0, 95)}, 'Matras'))
+        # passend maken: 1,5 cm speling rondom binnen de zijplaten (binnenmaat = frame - 2 x 0,6)
+        f = P[-1][2]['glb']['file']; b = MATTRESS_BBOX.get(f)
+        if b:
+            sx = (Lf - 1.2 - 2 * MATTRESS_GAP) / (b[3] - b[0]); sy = (Wf - 1.2 - 2 * MATTRESS_GAP) / (b[4] - b[1])
+            P[-1][2]['scale'] = [0.1 * sx, 0.1 * sy, 0.1]
+            P[-1][2]['translate'] = [-(b[0] + b[3]) / 2 * sx, -(b[1] + b[4]) / 2 * sy, Hs + 1.4 - b[2]]
     if c['lattenbodem']:
         n = slat_count(Lf); step = (Lf - 8 - 7) / (n - 1)
         for i in range(n):
             x0 = -(hl - 4) + i * step
-            P.append(('lat_%02d_r' % i, 'lat_neg', {'x': [(-96, x0)], 'y': [(-77.88, -(hw - 2.12)), (-0.62, -0.62)], 'z': [(25, H)], '_ex': (0, -6, 55)}, 'Lattenbodem'))
-            P.append(('lat_%02d_l' % i, 'lat_pos', {'x': [(-96, x0)], 'y': [(0.62, 0.62), (77.88, hw - 2.12)], 'z': [(25, H)], '_ex': (0, 6, 55)}, 'Lattenbodem'))
+            P.append(('lat_%02d_r' % i, 'lat_neg', {'x': [(-96, x0)], 'y': [(-77.88, -(hw - 2.12)), (-0.62, -0.62)], 'z': [(25, Hs)], '_ex': (0, -6, 55)}, 'Lattenbodem'))
+            P.append(('lat_%02d_l' % i, 'lat_pos', {'x': [(-96, x0)], 'y': [(0.62, 0.62), (77.88, hw - 2.12)], 'z': [(25, Hs)], '_ex': (0, 6, 55)}, 'Lattenbodem'))
     sides = {'both': ('pos', 'neg'), 'left': ('pos',), 'right': ('neg',)}
     # nachtkastjes (links = +Y)
     if c['nightstand'] in NS_PART:
