@@ -9,6 +9,9 @@ SLAT_BASE = 24.0       # onderkant latten bij "standaard" (cm); frame = 38 cm
 SLAT_HIGH = 5.0        # "hoog" = 5 cm hoger
 MATTRESS_GAP = 1.5     # speling rondom de matras binnen de zijplaten (cm)
 BALK = 3.0             # interne steunbalk 3 x 3 cm (bij "hoog")
+DRAWER_GAP = 1.0       # speling lade t.o.v. poten (cm)
+DRAWER_TOP_DROP = 0.9  # lade 1 cm onder de onderkant van de ligger
+DRAWER_SLOTS = ('front_left', 'front_right', 'back_left', 'back_right')   # links = hoofdhelft, rechts = voethelft
 # buitenmaten van de matras-GLB's (cm, lokaal: minX, minY, minZ, maxX, maxY, maxZ) incl. bies
 MATTRESS_BBOX = {
  'mattress_160x200_01': (-0.73, -0.9, 0.06, 200.5, 160.9, 26.33), 'mattress_160x210_01': (-0.73, -0.9, 0.05, 210.5, 160.9, 26.32),
@@ -26,7 +29,7 @@ DEFAULT_CONFIG = {
  "headboard": False, "lattenbodem": True, "mattress": "none",          # "01" (26 cm, stapelbed-matras) | "02" (21 cm, golf-stiksels) | "none"
  "lamp": "none", "lamp_side": "both",                                 # none|tubelight|moonlight|moonlight_small ; both|left|right
  "nightstand": "none", "nightstand_left": True, "nightstand_right": True,  # none|klein|groot|plank04|ns02
- "drawers": "none", "drawer_side": "front_left",                      # none|front|side ; front_left|front_right|back_left|back_right
+ "drawers": "none", "drawer_slots": ["front_left", "front_right"],   # none|front|side ; bij side: front_left|front_right|back_left|back_right (meerdere)
  "explode": 0,                                                        # 0..100 % uit elkaar (zoals het stapelbed)
 }
 NS_PART = {'klein': 'ns_klein', 'groot': 'ns_groot', 'plank04': 'ns_plank', 'ns02': 'ns_02'}
@@ -169,18 +172,22 @@ def layout(cfg):
                 P.append(('lampkap_' + ('links' if s == 'pos' else 'rechts'), base + '_caps_' + src, dict(spec), 'Frame'))
     # lades
     if c['drawers'] == 'front':
-        Lr, Wr, Hr = REF['lade_front']
-        P.append(('lade_voeteneinde', 'lade_front', {'x': [(25, 25), (97.1, hl - 7.9)], 'y': [(-40, -40 - (Wf - Wr) / 4.0), (40, 40 + (Wf - Wr) / 4.0)],
-                                                  'z': [(5, 5), (Hr - 5, H - 5)], '_ex': (50, 0, 0)}, 'Lades'))
+        # tussen de hoekpoten, 1 cm vrij van de poten en 1 cm onder de ligger
+        Lr, Wr, Hr = REF['lade_front']; d = (hw - 36.3 - DRAWER_GAP) - 54.8
+        P.append(('lade_voeteneinde', 'lade_front', {'x': [(25, 25), (97.1, hl - 7.9)], 'y': [(-40, -40 - d), (40, 40 + d)],
+                                                  'z': [(5, 5), (Hr - 5, H - 5 - DRAWER_TOP_DROP)], '_ex': (50, 0, 0)}, 'Lades'))
     elif c['drawers'] == 'side':
-        fb, lr = c['drawer_side'].split('_')
-        if lr == 'right':
-            Lr, Wr, Hr = REF['lade_side_right']
-            spec = {'x': [(5, 5), (60, hl - 40)], 'y': [(10, 10), (Wr / 2.0 - 10, hw - 10)], 'z': [(5, 5), (Hr - 5, H - 5)]}; part = 'lade_side_right'
-        else:
-            Lr, Wr, Hr = REF['lade_side_left']
-            spec = {'x': [(-60, -(hl - 40)), (-5, -5)], 'y': [(10, 10), (Wr / 2.0 - 10, hw - 10)], 'z': [(5, 5), (Hr - 5, H - 5)]}; part = 'lade_side_left'
-        spec['mirror_y'] = (fb == 'back')
-        spec['_ex'] = (0, -50 if fb == 'back' else 50, 0)
-        P.append(('lade_' + c['drawer_side'], part, spec, 'Lades'))
+        # per zijde (voor/achter) tot 2 lades: hoofd- en voethelft; 1 cm vrij van poot, middenpoot en ligger
+        slots = [s for s in DRAWER_SLOTS if s in (c.get('drawer_slots') or [])]
+        for slot in slots:
+            fb, lr = slot.split('_')
+            if lr == 'right':
+                Lr, Wr, Hr = REF['lade_side_right']; part = 'lade_side_right'
+                spec = {'x': [(5, 5 - 0.6), (60, hl - 41.3)], 'y': [(10, 11.05), (Wr / 2.0 - 10, hw - 10)], 'z': [(5, 5), (Hr - 5, H - 5 - DRAWER_TOP_DROP)]}
+            else:
+                Lr, Wr, Hr = REF['lade_side_left']; part = 'lade_side_left'
+                spec = {'x': [(-60, -(hl - 39.3)), (-5, -5 - 1.4)], 'y': [(10, 11.05), (Wr / 2.0 - 10, hw - 10)], 'z': [(5, 5), (Hr - 5, H - 5 - DRAWER_TOP_DROP)]}
+            spec['mirror_y'] = (fb == 'back')
+            spec['_ex'] = (0, -50 if fb == 'back' else 50, 0)
+            P.append(('lade_' + slot, part, spec, 'Lades'))
     return _finish(P)

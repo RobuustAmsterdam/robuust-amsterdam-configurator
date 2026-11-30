@@ -22,6 +22,11 @@ export const SLAT_HIGH = 5;
 export const MATTRESS_GAP = 1.5;
 /** Interne steunbalk 3 x 3 cm. */
 export const BALK = 3;
+/** Speling lade t.o.v. poten (cm) en daling t.o.v. de onderkant van de ligger (1 cm ruimte boven). */
+export const DRAWER_GAP = 1;
+export const DRAWER_TOP_DROP = 0.9;
+export const DRAWER_SLOTS = ['front_left', 'front_right', 'back_left', 'back_right'] as const;
+export type DrawerSlot = typeof DRAWER_SLOTS[number];
 /** Buitenmaten matras-GLB's (cm, lokaal: minX, minY, minZ, maxX, maxY, maxZ) incl. bies. */
 export const MATTRESS_BBOX: Record<string, [number, number, number, number, number, number]> = {
   mattress_160x200_01: [-0.73, -0.9, 0.06, 200.5, 160.9, 26.33], mattress_160x210_01: [-0.73, -0.9, 0.05, 210.5, 160.9, 26.32],
@@ -41,14 +46,16 @@ export interface Bedframe04Config {
   headboard: boolean; lattenbodem: boolean; mattress: '01' | '02' | 'none'; // 01 = stapelbed-matras 26 cm; 02 = golf-matras 21 cm (glb.file = mattress_<B>x<L>_golf)
   lamp: 'none' | 'tubelight' | 'moonlight' | 'moonlight_small'; lamp_side: 'both' | 'left' | 'right';
   nightstand: 'none' | 'klein' | 'groot' | 'plank04' | 'ns02'; nightstand_left: boolean; nightstand_right: boolean;
-  drawers: 'none' | 'front' | 'side'; drawer_side: 'front_left' | 'front_right' | 'back_left' | 'back_right';
+  drawers: 'none' | 'front' | 'side';
+  /** Bij 'side': welke lades (meerdere mogelijk, 2 per zijde). left = hoofdhelft, right = voethelft; front = +Y-zijde, back = -Y-zijde. */
+  drawer_slots: DrawerSlot[];
   /** 0..100 % uit elkaar (zoals het stapelbed): verschuif elk onderdeel met spec.explode * explode/100 (cm). */
   explode: number;
 }
 export const DEFAULT_CONFIG: Bedframe04Config = {
   width: 160, length: 200, slat_level: 'standaard', color: 'Black', headboard: false, lattenbodem: true, mattress: 'none',
   lamp: 'none', lamp_side: 'both', nightstand: 'none', nightstand_left: true, nightstand_right: true,
-  drawers: 'none', drawer_side: 'front_left', explode: 0,
+  drawers: 'none', drawer_slots: ['front_left', 'front_right'], explode: 0,
 };
 export const FRAME_COLORS: Record<Bedframe04Config['color'], string> = { Black: '#2B2B2B', WarmGray: '#DBD9D3', Burgundy: '#701F29' };
 // Materiaal per onderdeel staat in de GLB: B4_Frame (framekleur), B4_Wood (latten), B4_Mattress, B4_Lamp (emissive).
@@ -191,16 +198,20 @@ export function layout(cfgIn: Partial<Bedframe04Config>): Item[] {
     }
   }
   if (c.drawers === 'front') {
-    const [, Wr, Hr] = REF.lade_front;
-    P.push({ name: 'lade_voeteneinde', part: 'lade_front', layer: 'Lades', spec: { x: [[25, 25], [97.1, hl - 7.9]], y: [[-40, -40 - (Wf - Wr) / 4], [40, 40 + (Wf - Wr) / 4]], z: [[5, 5], [Hr - 5, H - 5]], _ex: [50, 0, 0] } });
+    // tussen de hoekpoten, 1 cm vrij van de poten en 1 cm onder de ligger
+    const [, , Hr] = REF.lade_front, d = (hw - 36.3 - DRAWER_GAP) - 54.8;
+    P.push({ name: 'lade_voeteneinde', part: 'lade_front', layer: 'Lades', spec: { x: [[25, 25], [97.1, hl - 7.9]], y: [[-40, -40 - d], [40, 40 + d]], z: [[5, 5], [Hr - 5, H - 5 - DRAWER_TOP_DROP]], _ex: [50, 0, 0] } });
   } else if (c.drawers === 'side') {
-    const [fb, lr] = c.drawer_side.split('_');
-    let spec: Spec, part: string;
-    if (lr === 'right') { const [, Wr, Hr] = REF.lade_side_right; part = 'lade_side_right'; spec = { x: [[5, 5], [60, hl - 40]], y: [[10, 10], [Wr / 2 - 10, hw - 10]], z: [[5, 5], [Hr - 5, H - 5]] }; }
-    else { const [, Wr, Hr] = REF.lade_side_left; part = 'lade_side_left'; spec = { x: [[-60, -(hl - 40)], [-5, -5]], y: [[10, 10], [Wr / 2 - 10, hw - 10]], z: [[5, 5], [Hr - 5, H - 5]] }; }
-    spec.mirrorY = fb === 'back';
-    spec._ex = [0, fb === 'back' ? -50 : 50, 0];
-    P.push({ name: 'lade_' + c.drawer_side, part, layer: 'Lades', spec });
+    // per zijde (voor/achter) tot 2 lades: hoofd- en voethelft; 1 cm vrij van poot, middenpoot en ligger
+    for (const slot of DRAWER_SLOTS.filter((s) => (c.drawer_slots ?? []).includes(s))) {
+      const [fb, lr] = slot.split('_');
+      let spec: Spec, part: string;
+      if (lr === 'right') { const [, Wr, Hr] = REF.lade_side_right; part = 'lade_side_right'; spec = { x: [[5, 5 - 0.6], [60, hl - 41.3]], y: [[10, 11.05], [Wr / 2 - 10, hw - 10]], z: [[5, 5], [Hr - 5, H - 5 - DRAWER_TOP_DROP]] }; }
+      else { const [, Wr, Hr] = REF.lade_side_left; part = 'lade_side_left'; spec = { x: [[-60, -(hl - 39.3)], [-5, -5 - 1.4]], y: [[10, 11.05], [Wr / 2 - 10, hw - 10]], z: [[5, 5], [Hr - 5, H - 5 - DRAWER_TOP_DROP]] }; }
+      spec.mirrorY = fb === 'back';
+      spec._ex = [0, fb === 'back' ? -50 : 50, 0];
+      P.push({ name: 'lade_' + slot, part, layer: 'Lades', spec });
+    }
   }
   return finish(P);
 }
