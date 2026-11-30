@@ -31,8 +31,8 @@ export type DrawerSlot = typeof DRAWER_SLOTS[number];
 export const MATTRESS_BBOX: Record<string, [number, number, number, number, number, number]> = {
   mattress_160x200_01: [-0.73, -0.9, 0.06, 200.5, 160.9, 26.33], mattress_160x210_01: [-0.73, -0.9, 0.05, 210.5, 160.9, 26.32],
   mattress_180x200_01: [-0.73, -0.91, 0.06, 200.5, 180.91, 26.33], mattress_180x210_01: [-0.73, -0.91, 0.05, 210.5, 180.91, 26.32],
-  mattress_160x200_golf: [-0.65, -0.65, 0.01, 200.65, 160.65, 21.3], mattress_160x210_golf: [-0.65, -0.66, 0.0, 210.65, 160.66, 21.3],
-  mattress_180x200_golf: [-0.65, -0.65, 0.01, 200.65, 180.65, 21.3], mattress_180x210_golf: [-0.65, -0.65, 0.0, 210.65, 180.65, 21.3],
+  mattress_160x200_golf: [-0.5, -0.5, 0.0, 200.5, 160.5, 21.4], mattress_160x210_golf: [-0.5, -0.5, 0.0, 210.5, 160.5, 21.4],
+  mattress_180x200_golf: [-0.5, -0.5, 0.0, 200.5, 180.5, 21.4], mattress_180x210_golf: [-0.5, -0.5, 0.0, 210.5, 180.5, 21.4],
 };
 export type Layer = 'Frame' | 'Hoofdbord' | 'Matras' | 'Lattenbodem' | 'Nachtkastje' | 'Verlichting' | 'Lades';
 export interface Item { name: string; part: string; spec: Spec; layer: Layer }

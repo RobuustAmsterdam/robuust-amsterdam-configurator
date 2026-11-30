@@ -1,131 +1,109 @@
-# Robuust-matras "golf" (GH Matras 01) in dezelfde opbouw als de stapelbed-matras:
-# MB_Mattress (gebreide top incl. afgeronde rand), MB_Mattress_Stitch (golvende stiknaden in de top),
-# MB_Mattress_Piping (biezen + golvende sierstiksels op de zijkant), MB_Mattress_Side (3D-knit zijband).
+# Robuust Matras 02 (golf) — nagebouwd naar de productfoto's:
+#  - alles witte gebreide stof (top + zijkant), twee lagen met rits in een V-naad halverwege
+#  - zachte, bolle randen (afgeronde boven/onderrand, licht bolle zijkant)
+#  - top: golvende stiknaden over de breedte, opeenvolgende lijnen in tegenfase -> lens/schub-patroon
+#  - zijkant: per laag één golvende stiknaad rondom
 # mm, Z omhoog, x = lengte (0 = voeteneinde), y = breedte (0 = voorzijde), hoek op de oorsprong.
-import numpy as np, json, sys, trimesh
-H = 210.0; R = 45.0; E = 28.0          # hoogte, hoekradius in plattegrond, afronding bovenrand
-LINE_DX = 125.0; AMP = 22.0; PER = 260.0; DEPTH = 7.0; SIG = 11.0   # stiknaden top (golf over de breedte)
-STITCH_R = 1.6; PIPE_R = 5.0; SIDE_WAVE_R = 2.4; SIDE_PER = 300.0
-
-def rr_ring(L, W, d, segs):
-    """punten op afgeronde rechthoek, offset d naar binnen; vaste puntverdeling per segment."""
-    a, b = L / 2 - d, W / 2 - d; r = max(R - d, 0.0); cx, cy = L / 2, W / 2
-    nA, nS1, nS2 = segs  # punten per boog, langs lengte, langs breedte
-    pts = []
-    corners = [(a - r, b - r, 0), (-(a - r), b - r, 90), (-(a - r), -(b - r), 180), (a - r, -(b - r), 270)]
-    # start rechtsonder-ish: rechte zijde x=+a omhoog, boog, bovenzijde naar links, ...
-    def side(p0, p1, n):
-        return [p0 + (p1 - p0) * t for t in np.linspace(0, 1, n, endpoint=False)]
-    out = []
-    for k, (ccx, ccy, ang0) in enumerate(corners):
-        for t in np.linspace(0, 90, nA, endpoint=False):
-            th = np.radians(ang0 + t); out.append(np.array([ccx + r * np.cos(th), ccy + r * np.sin(th)]))
-        th = np.radians(ang0 + 90); pa = np.array([ccx + r * np.cos(th), ccy + r * np.sin(th)])
-        nxt = corners[(k + 1) % 4]; thn = np.radians(nxt[2]); pb = np.array([nxt[0] + r * np.cos(thn), nxt[1] + r * np.sin(thn)])
-        out += side(pa, pb, nS2 if k % 2 == 0 else nS1)
-    return np.array(out) + [cx, cy]
-
-def ring_strip(r0, r1, flip=False):
-    n = len(r0); f = []
-    for i in range(n):
-        j = (i + 1) % n
-        f += [[i, j, n + j], [i, n + j, n + i]] if not flip else [[i, n + j, j], [i, n + i, n + j]]
-    return f
-
-def tube(path, rad, closed, sec=10):
-    path = np.asarray(path, float); n = len(path); V = []; F = []
-    for i in range(n):
-        p = path[i]; t = path[(i + 1) % n] - path[i - 1] if closed else path[min(i + 1, n - 1)] - path[max(i - 1, 0)]
-        t /= np.linalg.norm(t) + 1e-12
-        up = np.array([0, 0, 1.0]) if abs(t[2]) < 0.9 else np.array([1.0, 0, 0])
-        u = np.cross(t, up); u /= np.linalg.norm(u); v = np.cross(t, u)
-        for k in range(sec):
-            a = 2 * np.pi * k / sec; V.append(p + rad * (np.cos(a) * u + np.sin(a) * v))
-    m = n if closed else n - 1
-    for i in range(m):
-        j = (i + 1) % n
-        for k in range(sec):
-            k2 = (k + 1) % sec
-            F += [[i * sec + k, j * sec + k, j * sec + k2], [i * sec + k, j * sec + k2, i * sec + k2]]
-    if not closed:  # kapjes
-        for end, rev in ((0, True), (n - 1, False)):
-            c = len(V); V.append(path[end])
-            for k in range(sec):
-                a, b = end * sec + k, end * sec + (k + 1) % sec
-                F.append([c, b, a] if rev else [c, a, b])
-    return np.array(V), np.array(F)
+import numpy as np, json, trimesh
+H = 210.0; R = 45.0; E = 26.0; BULGE = 5.0; GROOVE_IN = 0.45   # rits-groef: tot 45% van E naar binnen
+LINE_DX = 150.0; AMP = 34.0; PER = 300.0; DEPTH = 6.5; SIG = 8.0; CROWN = 4.0   # top-quilting
+SIDE_PER = 330.0; SIDE_DEPTH = 4.0; SIDE_SIG = 6.0; ZIP_R = 2.6
 
 def build(Wcm, Lcm):
     L, W = Lcm * 10.0, Wcm * 10.0
-    nA = 10; nS1 = int(round((L - 2 * R) / 10)); nS2 = int(round((W - 2 * R) / 10)); segs = (nA, nS1, nS2)
-    lines = np.arange(LINE_DX * 0.75, L - LINE_DX * 0.5, LINE_DX)
-    def wave_x(i, y): return lines[i] + AMP * np.sin(2 * np.pi * y / PER + i * 0.9)
-    def relief(x, y):
-        # afstand tot dichtstbijzijnde golflijn (in x), diepte als gauss
+    ri = R - E                                       # hoekradius van de binnenrechthoek (begin afronding)
+    def axis(T):
+        e = np.r_[np.arange(E, E + 30, 3.0), np.arange(E + 30, T / 2, 7.0)]
+        return np.unique(np.round(np.r_[e, T - e, T / 2], 3))
+    xs_, ys_ = axis(L), axis(W); X, Y = np.meshgrid(xs_, ys_, indexing='ij')
+    # punten buiten de binnen-hoekboog projecteren op de boog
+    cx, cy = np.clip(X, E + ri, L - E - ri), np.clip(Y, E + ri, W - E - ri)
+    dx, dy = X - cx, Y - cy; rr = np.hypot(dx, dy); out = rr > ri
+    X = np.where(out, cx + dx / np.maximum(rr, 1e-9) * ri, X); Y = np.where(out, cy + dy / np.maximum(rr, 1e-9) * ri, Y)
+    lines = np.arange(LINE_DX * 0.5, L, LINE_DX)
+    def wave_x(i, y): return lines[i] + AMP * np.sin(2 * np.pi * y / PER + (np.pi if i % 2 else 0.0))
+    def inset(x, y):   # afstand tot de binnenrand (rand van de vlakke top)
+        cx_, cy_ = np.clip(x, E + ri, L - E - ri), np.clip(y, E + ri, W - E - ri)
+        corner = ((x < E + ri) | (x > L - E - ri)) & ((y < E + ri) | (y > W - E - ri))
+        return np.where(corner, ri - np.hypot(x - cx_, y - cy_), np.minimum.reduce([x - E, L - E - x, y - E, W - E - y]))
+    def ztop(x, y):
+        d = np.clip(inset(x, y), 0, None); u = np.clip(d / 70.0, 0, 1); fade = u * u * (3 - 2 * u)
         dmin = np.full(np.shape(x), 1e9)
         for i in range(len(lines)): dmin = np.minimum(dmin, np.abs(x - wave_x(i, y)))
-        return -DEPTH * np.exp(-(dmin / SIG) ** 2)
-    # --- top: rasterhoogteveld (fijn bij de randen), punten buiten de hoekboog op de boog geprojecteerd
-    def axis(T):
-        e = np.r_[np.arange(0, 48, 3.0), np.arange(48, T / 2, 9.0)]
-        return np.unique(np.r_[e, T - e, T / 2])
-    xs_, ys_ = axis(L), axis(W); X, Y = np.meshgrid(xs_, ys_, indexing='ij')
-    cxs = np.clip(X, R, L - R); cys = np.clip(Y, R, W - R)
-    dx, dy = X - cxs, Y - cys; rr = np.hypot(dx, dy); out = rr > R
-    X = np.where(out, cxs + dx / np.maximum(rr, 1e-9) * R, X); Y = np.where(out, cys + dy / np.maximum(rr, 1e-9) * R, Y)
-    def depth(x, y):  # afstand tot de buitenrand (binnen = positief)
-        cx_, cy_ = np.clip(x, R, L - R), np.clip(y, R, W - R)
-        corner = (x < R) | (x > L - R)
-        corner &= (y < R) | (y > W - R)
-        dc = R - np.hypot(x - cx_, y - cy_)
-        ds = np.minimum.reduce([x, L - x, y, W - y])
-        return np.where(corner, dc, ds)
-    def zsurf(x, y):
-        d = depth(x, y)
-        roll = H - E + np.sqrt(np.clip(E * E - (E - np.clip(d, 0, E)) ** 2, 0, None))
-        fade = np.clip((d - E) / 25.0, 0, 1); crown = 3.0 * np.clip((d - E) / 120.0, 0, 1)
-        return np.where(d <= E, roll, H + crown + fade * relief(x, y))
-    Z = zsurf(X, Y)
+        return H + CROWN * fade - fade * DEPTH * np.exp(-(dmin / SIG) ** 2)
     nx, ny = X.shape; idx = np.arange(nx * ny).reshape(nx, ny)
-    TV = np.c_[X.ravel(), Y.ravel(), Z.ravel()]
-    a0 = idx[:-1, :-1].ravel(); a1 = idx[1:, :-1].ravel(); a2 = idx[1:, 1:].ravel(); a3 = idx[:-1, 1:].ravel()
-    TF = np.r_[np.c_[a0, a1, a2], np.c_[a0, a2, a3]]
-    top = trimesh.Trimesh(TV, TF, process=True)
-    top.update_faces(top.nondegenerate_faces(height=1e-6)); top.remove_unreferenced_vertices()
+    quads = np.c_[idx[:-1, :-1].ravel(), idx[1:, :-1].ravel(), idx[1:, 1:].ravel(), idx[:-1, 1:].ravel()]
+    tris = np.r_[quads[:, [0, 1, 2]], quads[:, [0, 2, 3]]]
+    def grid(z, up):
+        g = trimesh.Trimesh(np.c_[X.ravel(), Y.ravel(), z.ravel()], tris if up else tris[:, ::-1], process=True)
+        g.update_faces(g.nondegenerate_faces(height=1e-6)); g.remove_unreferenced_vertices(); return g
+    top = grid(ztop(X, Y), True)
+    bot = grid(np.zeros_like(X), False)
     if np.mean(top.face_normals[:, 2]) < 0: top.invert()
-    # --- zijband (verticaal) van z=0 tot H-E, ringen op d=0
-    p0 = rr_ring(L, W, 0, segs); zlev = np.linspace(0, H - E, 24)
-    SV = np.vstack([np.c_[p0, np.full(len(p0), z)] for z in zlev]); SF = []
-    for k in range(len(zlev) - 1): SF += (np.array(ring_strip(p0, p0, flip=True)) + k * len(p0)).tolist()
-    # bodem
-    bc = len(SV); SV = np.vstack([SV, [L / 2, W / 2, 0]]); SF += [[i, bc, (i + 1) % len(p0)] for i in range(len(p0))]
+    if np.mean(bot.face_normals[:, 2]) > 0: bot.invert()
+    # randlus van de top (geordend) = startlus van de zijkant
+    bi = np.r_[idx[:, 0], idx[-1, 1:], idx[-2::-1, -1], idx[0, -2:0:-1]]      # rand van het raster, in volgorde
+    loop = np.c_[X.ravel()[bi], Y.ravel()[bi]]
+    keep = np.r_[True, np.linalg.norm(np.diff(loop, axis=0), axis=1) > 1e-6]; loop = loop[keep]
+    if np.linalg.norm(loop[0] - loop[-1]) < 1e-6: loop = loop[:-1]
+    # orientatie tegen de klok in (gezien van boven)
+    if np.sum(loop[:, 0] * np.roll(loop[:, 1], -1) - np.roll(loop[:, 0], -1) * loop[:, 1]) < 0: loop = loop[::-1]
+    # buitenwaartse normaal per randpunt
+    cxl, cyl = np.clip(loop[:, 0], E + ri, L - E - ri), np.clip(loop[:, 1], E + ri, W - E - ri)
+    nvec = loop - np.c_[cxl, cyl]; ln = np.linalg.norm(nvec, axis=1, keepdims=True)
+    side_n = np.where(np.abs(loop[:, [0]] - E) < 1e-3, [-1, 0], np.where(np.abs(loop[:, [0]] - (L - E)) < 1e-3, [1, 0],
+             np.where(np.abs(loop[:, [1]] - E) < 1e-3, [0, -1], [0, 1])))
+    nvec = np.where(ln > 1e-6, nvec / np.maximum(ln, 1e-9), side_n)
+    s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(np.vstack([loop, loop[:1]]), axis=0), axis=1))][:-1]   # booglengte
+    # profiel (offset o naar buiten, z) van boven naar beneden: rol, bolle zijkant, rits-groef, bolle zijkant, rol
+    hh = H / 2.0; prof = []
+    for ph in np.linspace(0, np.pi / 2, 9): prof.append((E * np.sin(ph), H - E + E * np.cos(ph), 'top'))
+    def band(z_hi, z_lo, tag, n=22):
+        for z in np.linspace(z_hi, z_lo, n)[1:]:
+            t = (z_hi - z) / (z_hi - z_lo); prof.append((E + BULGE * np.sin(np.pi * t), z, tag))
+    band(H - E, hh + 12, 'up')
+    for ph in np.linspace(0, np.pi, 9)[1:-1]:                    # V-groef met rits
+        z = hh + 12 * np.cos(ph); prof.append((E - (1 - GROOVE_IN) * E * np.sin(ph), z, 'zip'))
+    prof.append((E, hh - 12, 'lo'))
+    band(hh - 12, E, 'lo')
+    for ph in np.linspace(np.pi / 2, 0, 9)[1:]: prof.append((E * np.sin(ph), E - E * np.cos(ph), 'bot'))
+    # zij-golfstiknaad per laag
+    zc_up, zc_lo = (H - E + hh + 12) / 2, (hh - 12 + E) / 2; amp = (H - E - hh - 12) * 0.36
+    rings = []
+    for (o_, z, tag) in prof:
+        oo = np.full(len(loop), o_)
+        if tag in ('up', 'lo'):
+            zw = (zc_up if tag == 'up' else zc_lo) + amp * np.sin(2 * np.pi * s / SIDE_PER + (0 if tag == 'up' else np.pi))
+            oo = oo - SIDE_DEPTH * np.exp(-((z - zw) / SIDE_SIG) ** 2)
+        rings.append(np.c_[loop + nvec * oo[:, None], np.full(len(loop), z)])
+    n = len(loop); SV = np.vstack(rings); SF = []
+    for k in range(len(rings) - 1):
+        a = np.arange(n) + k * n; b = (np.arange(n) + 1) % n + k * n
+        SF += np.c_[a, b, b + n].tolist() + np.c_[a, b + n, a + n].tolist()
     side = trimesh.Trimesh(SV, np.array(SF), process=True)
-    if np.mean((side.triangles_center[:, :2] - [L / 2, W / 2]) * side.face_normals[:, :2]).sum() < 0: side.invert()
-    # --- stiknaden top: golflijnen over de breedte, op het oppervlak
-    st = []
-    for i in range(len(lines)):
-        ys = np.arange(E + 30, W - E - 30, 5.0); xs = wave_x(i, ys)
-        ok = depth(xs, ys) > E + 30; ys, xs = ys[ok], xs[ok]
-        if len(ys) < 3: continue
-        zs_ = zsurf(xs, ys) + 0.4
-        v, f = tube(np.c_[xs, ys, zs_], STITCH_R, False, 8); st.append(trimesh.Trimesh(v, f, process=False))
-    stitch = trimesh.util.concatenate(st)
-    # --- biezen + golvende sierstiksels op de zijkant
-    pp = rr_ring(L, W, -1.5, segs)
-    pip = []
-    for z in (H - E, H / 2, 10.0):
-        v, f = tube(np.c_[pp, np.full(len(pp), z)], PIPE_R, True, 12); pip.append(trimesh.Trimesh(v, f, process=False))
-    seg = np.r_[0, np.cumsum(np.linalg.norm(np.diff(np.vstack([pp, pp[:1]]), axis=0), axis=1))][:-1]
-    po = rr_ring(L, W, -2.0, segs)
-    for zc, amp in (((H - E + H / 2) / 2, (H / 2 - E) * 0.32), ((H / 2 + 10) / 2, (H / 2 - 10) * 0.32)):
-        z = zc + amp * np.sin(2 * np.pi * seg / SIDE_PER)
-        v, f = tube(np.c_[po, z], SIDE_WAVE_R, True, 8); pip.append(trimesh.Trimesh(v, f, process=False))
-    piping = trimesh.util.concatenate(pip)
+    # zijkant naar buiten gericht
+    cen = np.array([L / 2, W / 2])
+    if np.mean(np.sum((side.triangles_center[:, :2] - cen) * side.face_normals[:, :2], axis=1)) < 0: side.invert()
+    # bovenste en onderste ring vallen samen met de randlus van top/bodem -> lassen
+    shell = trimesh.util.concatenate([top, side]); shell.merge_vertices(digits_vertex=3)
+    # rits: buis in het diepste punt van de groef
+    zp = loop + nvec * (GROOVE_IN * E + ZIP_R * 0.6); zc = np.c_[zp, np.full(n, hh)]
+    V = []; F = []; sec = 10
+    for i in range(n):
+        p = zc[i]; t = zc[(i + 1) % n] - zc[i - 1]; t /= np.linalg.norm(t) + 1e-12
+        u = np.cross(t, [0, 0, 1.0]); u /= np.linalg.norm(u) + 1e-12; v = np.cross(t, u)
+        for k in range(sec):
+            a_ = 2 * np.pi * k / sec; V.append(p + ZIP_R * (np.cos(a_) * u + np.sin(a_) * v))
+    for i in range(n):
+        j = (i + 1) % n
+        for k in range(sec):
+            k2 = (k + 1) % sec; F += [[i * sec + k, j * sec + k, j * sec + k2], [i * sec + k, j * sec + k2, i * sec + k2]]
+    zipm = trimesh.Trimesh(np.array(V), np.array(F), process=False)
+    if np.mean(np.sum((zipm.triangles_center[:, :2] - zp[np.arange(len(F)) // (2 * sec) % n]) * zipm.face_normals[:, :2], axis=1)) < 0: zipm.invert()
     groups = {}
-    for name, m in (('MB_Mattress', top), ('MB_Mattress_Stitch', stitch), ('MB_Mattress_Piping', piping), ('MB_Mattress_Side', side)):
-        nrm = m.vertex_normals
-        groups[name] = {'p': np.round(m.vertices, 2).flatten().tolist(), 'n': np.round(nrm, 4).flatten().tolist(), 'i': m.faces.flatten().astype(int).tolist()}
-    return {'size': [int(W), int(L)], 'model': 'golf', 'height': H, 'units': 'mm', 'up': 'Z', 'frame': 'x=lengte (0=voeteneinde), y=breedte (0=voorzijde)', 'groups': groups}, (top, stitch, piping, side)
+    for name, m in (('MB_Mattress', shell), ('MB_Mattress_Piping', zipm), ('MB_Mattress_Side', bot)):
+        groups[name] = {'p': np.round(m.vertices, 2).flatten().tolist(), 'n': np.round(m.vertex_normals, 4).flatten().tolist(), 'i': m.faces.flatten().astype(int).tolist()}
+    return {'size': [int(W), int(L)], 'model': 'golf', 'height': H, 'units': 'mm', 'up': 'Z', 'frame': 'x=lengte (0=voeteneinde), y=breedte (0=voorzijde)', 'groups': groups}, (shell, zipm, bot)
 
 if __name__ == '__main__':
     import os; os.makedirs('json', exist_ok=True)
@@ -133,4 +111,4 @@ if __name__ == '__main__':
         for Lc in (200, 210):
             d, ms = build(Wc, Lc)
             json.dump(d, open('json/mattress_%dx%d_golf.json' % (Wc, Lc), 'w'))
-            print(Wc, Lc, [len(m.faces) for m in ms], [np.round(m.bounds.flatten(), 0).tolist() for m in ms[:1]])
+            print(Wc, Lc, [len(m.faces) for m in ms], np.round(ms[0].bounds.flatten(), 1), 'watertight-ish', ms[0].is_watertight)
