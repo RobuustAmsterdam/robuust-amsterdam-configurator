@@ -1,0 +1,40 @@
+# Bouwt de onderdelenbibliotheek (lib.pkl + bf04_library.3dm) uit de GH-referentie (lib_orig.pkl, van make_library.py):
+#  - frame opgesplitst in losse onderdelen (voor uit-elkaar-weergave)
+#  - hoofdbordpaneel als één doorlopend vlak (fix_headboard)
+#  - tubelight volgens de GH-brep Lamp 01 (fix_tube)
+#  - ladebodems
+import pickle, numpy as np, trimesh, rhino3dm as r
+import fix_headboard, fix_tube
+L=pickle.load(open('lib_orig.pkl','rb'))
+fix_headboard.run(L); fix_tube.run(L)
+# ladebodems (bak = deel met 32 vlakken is een rand zonder bodem)
+for name in ['lade_front','lade_side_right','lade_side_left']:
+    V,F=L[name]; m=trimesh.Trimesh(V,F,process=True)
+    bak=[p for p in m.split(only_watertight=False) if len(p.faces)==32][0]
+    (x0,y0,z0),(x1,y1,z1)=bak.bounds
+    b=trimesh.creation.box(bounds=[[x0+0.05,y0+0.05,z0],[x1-0.05,y1-0.05,z0+0.6]])
+    m2=trimesh.util.concatenate([trimesh.Trimesh(V,F,process=False),b]); L[name]=(m2.vertices,m2.faces)
+# frame opsplitsen (referentie 200x160): hoeken |x|>=63.7 & |y|>=43.7
+V,F=L.pop('frame'); fr=trimesh.Trimesh(V,F,process=True)
+groups={}
+for p in fr.split(only_watertight=False):
+    c=p.bounds.mean(0); n=len(p.faces); sx='v' if c[0]>0 else 'h'; sy='l' if c[1]>0 else 'r'   # h=hoofd(-X) v=voet(+X), l=+Y r=-Y
+    if n==4210: k='frame_middenpoot'
+    elif n==2778: k='frame_middenligger'
+    elif n==1834: k='frame_hoekplaat_'+sx+sy
+    elif abs(c[0])>=60 and abs(c[1])>=40: k='frame_hoek_'+sx+sy
+    elif abs(c[1])>70: k='frame_ligger_zij_'+sy
+    elif abs(c[0])>90: k='frame_ligger_kop_'+sx
+    else: raise Exception(('onbekend', n, c))
+    groups.setdefault(k,[]).append(p)
+for k,ps in sorted(groups.items()):
+    m=trimesh.util.concatenate(ps); L[k]=(m.vertices,m.faces); print('%-24s %5d'%(k,len(m.faces)), np.round(m.bounds.flatten(),1))
+pickle.dump(L,open('lib.pkl','wb'))
+f=r.File3dm(); f.Settings.ModelUnitSystem=r.UnitSystem.Centimeters
+for k,(V,F) in L.items():
+    rm=r.Mesh()
+    for p in V: rm.Vertices.Add(float(p[0]),float(p[1]),float(p[2]))
+    for a,b,c in F: rm.Faces.AddFace(int(a),int(b),int(c))
+    rm.Normals.ComputeNormals(); rm.Compact()
+    at=r.ObjectAttributes(); at.Name=k; f.Objects.AddMesh(rm,at)
+f.Write('bf04_library.3dm',7); print('onderdelen',len(L))

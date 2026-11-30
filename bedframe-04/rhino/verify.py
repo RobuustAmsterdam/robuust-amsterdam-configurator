@@ -25,7 +25,7 @@ for v in sys.argv[1:]:
   gh=[m for k in d for m in d[k]]
   mine=[]
   for name,part,spec,layer in layout(cfg):
-    V,F=LIB[part]; nv=np.array(deform([tuple(p) for p in V],spec)); f=F[:,::-1] if spec.get('mirror_y') else F
+    V,F=LIB[part]; nv=np.array(deform([tuple(p) for p in V],spec,rotate=False)); f=F[:,::-1] if spec.get('mirror_y') else F
     mine.append(trimesh.Trimesh(nv,f,process=False))
   A=sample(gh); B=sample(mine)
   da,_=cKDTree(B).query(A); db,_=cKDTree(A).query(B)

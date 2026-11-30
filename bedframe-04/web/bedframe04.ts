@@ -1,11 +1,13 @@
 // Bedframe °04 — regels voor de webconfigurator. 1-op-1 port van rhino/bf04_rules.py (bron van waarheid).
-// Eenheden cm, Z omhoog, oorsprong midden bed, hoofdeinde -X, voeteneinde +X, "links" (liggend in bed) = +Y.
+// Eenheden cm, Z omhoog, oorsprong midden bed. De regels rekenen in GH-coordinaten (hoofdeinde -X); deform() draait 180 graden
+// om Z zodat het hoofdeinde net als bij het modulaire bed op +X ligt. spec.explode = verplaatsing (cm, al gedraaid) bij 100%.
 // Gebruik: laad models/bf04_parts.glb, bak per mesh de matrixWorld in de geometrie (gequantiseerd), en voor elk item uit
 // layout(cfg): kloon geometrie van `part`, pas deform() toe op de posities, (mirrorY -> index-volgorde omdraaien),
 // daarna toCreasedNormals(geom, 30°). Schaal de groep naar meters (0.01) en draai Z-omhoog naar Y-omhoog (rotation.x = -PI/2).
 
 export type Bp = [number, number][];
-export interface Spec { x?: Bp; y?: Bp; z?: Bp; mirrorY?: boolean }
+export interface Spec { x?: Bp; y?: Bp; z?: Bp; mirrorY?: boolean; explode?: [number, number, number]; _ex?: [number, number, number] }
+export const ROTATE_180 = true;
 export type Layer = 'Frame' | 'Hoofdbord' | 'Matras' | 'Lattenbodem' | 'Nachtkastje' | 'Verlichting' | 'Lades';
 export interface Item { name: string; part: string; spec: Spec; layer: Layer }
 
@@ -16,11 +18,13 @@ export interface Bedframe04Config {
   lamp: 'none' | 'tubelight' | 'moonlight' | 'moonlight_small'; lamp_side: 'both' | 'left' | 'right';
   nightstand: 'none' | 'klein' | 'groot' | 'plank04' | 'ns02'; nightstand_left: boolean; nightstand_right: boolean;
   drawers: 'none' | 'front' | 'side'; drawer_side: 'front_left' | 'front_right' | 'back_left' | 'back_right';
+  /** 0..100 % uit elkaar (zoals het stapelbed): verschuif elk onderdeel met spec.explode * explode/100 (cm). */
+  explode: number;
 }
 export const DEFAULT_CONFIG: Bedframe04Config = {
   width: 160, length: 200, slat_height: 25, color: 'Black', headboard: false, lattenbodem: true, mattress: '01',
   lamp: 'none', lamp_side: 'both', nightstand: 'none', nightstand_left: true, nightstand_right: true,
-  drawers: 'none', drawer_side: 'front_left',
+  drawers: 'none', drawer_side: 'front_left', explode: 0,
 };
 export const FRAME_COLORS: Record<Bedframe04Config['color'], string> = { Black: '#2B2B2B', WarmGray: '#DBD9D3', Burgundy: '#701F29' };
 // Materiaal per onderdeel staat in de GLB: B4_Frame (framekleur), B4_Wood (latten), B4_Mattress, B4_Lamp (emissive).
@@ -44,11 +48,24 @@ export function pw(t: number, bps?: Bp): number {
   const l = bps[bps.length - 1]; return t + l[1] - l[0];
 }
 /** Vervormt een Float32Array met xyz-posities (cm) in place. */
-export function deform(pos: Float32Array | number[], spec: Spec): void {
+export function deform(pos: Float32Array | number[], spec: Spec, rotate = ROTATE_180): void {
+  const k = rotate ? -1 : 1;
   for (let i = 0; i < pos.length; i += 3) {
     const y2 = pw(pos[i + 1], spec.y);
-    pos[i] = pw(pos[i], spec.x); pos[i + 1] = spec.mirrorY ? -y2 : y2; pos[i + 2] = pw(pos[i + 2], spec.z);
+    pos[i] = k * pw(pos[i], spec.x); pos[i + 1] = k * (spec.mirrorY ? -y2 : y2); pos[i + 2] = pw(pos[i + 2], spec.z);
   }
+}
+/** Onderdelen van het frame met hun uit-elkaar-richting (cm, GH-coordinaten: h=hoofd, v=voet, l=+Y, r=-Y). */
+export const FRAME_PARTS: Record<string, [number, number, number]> = {
+  frame_hoek_hl: [-25, 25, 0], frame_hoek_hr: [-25, -25, 0], frame_hoek_vl: [25, 25, 0], frame_hoek_vr: [25, -25, 0],
+  frame_hoekplaat_hl: [-12, 12, 32], frame_hoekplaat_hr: [-12, -12, 32], frame_hoekplaat_vl: [12, 12, 32], frame_hoekplaat_vr: [12, -12, 32],
+  frame_ligger_zij_l: [0, 32, 10], frame_ligger_zij_r: [0, -32, 10], frame_ligger_kop_h: [-32, 0, 10], frame_ligger_kop_v: [32, 0, 10],
+  frame_middenligger: [0, 0, 18], frame_middenpoot: [0, 0, 0],
+};
+function finish(P: Item[]): Item[] {
+  const k = ROTATE_180 ? -1 : 1;
+  for (const it of P) { const [ex, ey, ez] = it.spec._ex ?? [0, 0, 0]; delete it.spec._ex; it.spec.explode = [k * ex, k * ey, ez]; }
+  return P;
 }
 export const slatCount = (L: number) => Math.round((L - 8) / 12);
 
@@ -56,18 +73,19 @@ export function layout(cfgIn: Partial<Bedframe04Config>): Item[] {
   const c = { ...DEFAULT_CONFIG, ...cfgIn };
   const L = +c.length, W = +c.width, H = +c.slat_height, hl = L / 2, hw = W / 2;
   const P: Item[] = [];
-  P.push({ name: 'frame', part: 'frame', layer: 'Frame', spec: { x: [[-63.7, -(hl - 36.3)], [63.7, hl - 36.3]], y: [[-43.7, -(hw - 36.3)], [43.7, hw - 36.3]], z: [[5, 5], [12.2, H - 12.8]] } });
-  if (c.headboard) P.push({ name: 'headboard', part: 'headboard', layer: 'Hoofdbord', spec: { x: [[-100, -hl]], y: [[-43.7, -(hw - 36.3)], [43.7, hw - 36.3]], z: [[40, H]] } });
+  for (const fp of Object.keys(FRAME_PARTS).sort())
+    P.push({ name: fp, part: fp, layer: 'Frame', spec: { x: [[-63.7, -(hl - 36.3)], [63.7, hl - 36.3]], y: [[-43.7, -(hw - 36.3)], [43.7, hw - 36.3]], z: [[5, 5], [12.2, H - 12.8]], _ex: FRAME_PARTS[fp] } });
+  if (c.headboard) P.push({ name: 'headboard', part: 'headboard', layer: 'Hoofdbord', spec: { x: [[-100, -hl]], y: [[-43.7, -(hw - 36.3)], [43.7, hw - 36.3]], z: [[40, H]], _ex: [-45, 0, 25] } });
   if (c.mattress === '01' || c.mattress === '02') {
     const Hr = REF['matras' + c.mattress][2];
-    P.push({ name: 'matras', part: 'matras' + c.mattress, layer: 'Matras', spec: { x: [[-80, -(hl - 20)], [80, hl - 20]], y: [[-60, -(hw - 20)], [60, hw - 20]], z: [[Hr, H]] } });
+    P.push({ name: 'matras', part: 'matras' + c.mattress, layer: 'Matras', spec: { x: [[-80, -(hl - 20)], [80, hl - 20]], y: [[-60, -(hw - 20)], [60, hw - 20]], z: [[Hr, H]], _ex: [0, 0, 95] } });
   }
   if (c.lattenbodem) {
     const n = slatCount(L), step = (L - 8 - 7) / (n - 1);
     for (let i = 0; i < n; i++) {
       const x0 = -(hl - 4) + i * step, id = String(i).padStart(2, '0');
-      P.push({ name: `lat_${id}_r`, part: 'lat_neg', layer: 'Lattenbodem', spec: { x: [[-96, x0]], y: [[-77.88, -(hw - 2.12)], [-0.62, -0.62]], z: [[25, H]] } });
-      P.push({ name: `lat_${id}_l`, part: 'lat_pos', layer: 'Lattenbodem', spec: { x: [[-96, x0]], y: [[0.62, 0.62], [77.88, hw - 2.12]], z: [[25, H]] } });
+      P.push({ name: `lat_${id}_r`, part: 'lat_neg', layer: 'Lattenbodem', spec: { x: [[-96, x0]], y: [[-77.88, -(hw - 2.12)], [-0.62, -0.62]], z: [[25, H]], _ex: [0, -6, 55] } });
+      P.push({ name: `lat_${id}_l`, part: 'lat_pos', layer: 'Lattenbodem', spec: { x: [[-96, x0]], y: [[0.62, 0.62], [77.88, hw - 2.12]], z: [[25, H]], _ex: [0, 6, 55] } });
     }
   }
   const sides: Record<string, string[]> = { both: ['pos', 'neg'], left: ['pos'], right: ['neg'] };
@@ -76,7 +94,7 @@ export function layout(cfgIn: Partial<Bedframe04Config>): Item[] {
     for (const [s, on] of [['pos', c.nightstand_left], ['neg', c.nightstand_right]] as [string, boolean][]) {
       if (!on) continue;
       const sg = s === 'pos' ? 1 : -1;
-      const spec: Spec = { x: [[-Lr / 2, -hl]], y: [[sg * Wr / 2, sg * hw]] };
+      const spec: Spec = { x: [[-Lr / 2, -hl]], y: [[sg * Wr / 2, sg * hw]], _ex: [-10, sg * 40, 0] };
       if (nm === 'ns_plank' || nm === 'ns_02') spec.z = [[Hr, H]];
       P.push({ name: 'nachtkastje_' + (s === 'pos' ? 'links' : 'rechts'), part: nm + '_' + s, layer: 'Nachtkastje', spec });
     }
@@ -87,23 +105,25 @@ export function layout(cfgIn: Partial<Bedframe04Config>): Item[] {
     const have = ({ moon_hb: ['pos'], moons_free: ['neg'] } as Record<string, string[]>)[base] ?? ['pos', 'neg'];
     for (const s of sides[c.lamp_side]) {
       const src = have.includes(s) ? s : have[0]; const sg = src === 'pos' ? 1 : -1;
-      const spec: Spec = { y: [[sg * Wr / 2, sg * hw]], z: [[Hr, H]], mirrorY: src !== s };
+      const ss = s === 'pos' ? 1 : -1;
+      const spec: Spec = { y: [[sg * Wr / 2, sg * hw]], z: [[Hr, H]], mirrorY: src !== s, _ex: c.headboard ? [-20, ss * 12, 30] : [0, ss * 28, 12] };
       if (base.endsWith('_hb')) spec.x = [[-Lr / 2, -hl]];
       const side = s === 'pos' ? 'links' : 'rechts';
       P.push({ name: 'lamp_' + side, part: base + '_' + src, layer: 'Verlichting', spec });
-      if (base.startsWith('tube')) P.push({ name: 'lampkap_' + side, part: base + '_caps_' + src, layer: 'Frame', spec });
+      if (base.startsWith('tube')) P.push({ name: 'lampkap_' + side, part: base + '_caps_' + src, layer: 'Frame', spec: { ...spec } });
     }
   }
   if (c.drawers === 'front') {
     const [, Wr, Hr] = REF.lade_front;
-    P.push({ name: 'lade_voeteneinde', part: 'lade_front', layer: 'Lades', spec: { x: [[25, 25], [97.1, hl - 7.9]], y: [[-40, -40 - (W - Wr) / 4], [40, 40 + (W - Wr) / 4]], z: [[5, 5], [Hr - 5, H - 5]] } });
+    P.push({ name: 'lade_voeteneinde', part: 'lade_front', layer: 'Lades', spec: { x: [[25, 25], [97.1, hl - 7.9]], y: [[-40, -40 - (W - Wr) / 4], [40, 40 + (W - Wr) / 4]], z: [[5, 5], [Hr - 5, H - 5]], _ex: [50, 0, 0] } });
   } else if (c.drawers === 'side') {
     const [fb, lr] = c.drawer_side.split('_');
     let spec: Spec, part: string;
     if (lr === 'right') { const [, Wr, Hr] = REF.lade_side_right; part = 'lade_side_right'; spec = { x: [[5, 5], [60, hl - 40]], y: [[10, 10], [Wr / 2 - 10, hw - 10]], z: [[5, 5], [Hr - 5, H - 5]] }; }
     else { const [, Wr, Hr] = REF.lade_side_left; part = 'lade_side_left'; spec = { x: [[-60, -(hl - 40)], [-5, -5]], y: [[10, 10], [Wr / 2 - 10, hw - 10]], z: [[5, 5], [Hr - 5, H - 5]] }; }
     spec.mirrorY = fb === 'back';
+    spec._ex = [0, fb === 'back' ? -50 : 50, 0];
     P.push({ name: 'lade_' + c.drawer_side, part, layer: 'Lades', spec });
   }
-  return P;
+  return finish(P);
 }

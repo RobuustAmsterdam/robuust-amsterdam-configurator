@@ -1,6 +1,6 @@
 #! python3
 # Bedframe °04 — Raven Live Script (omgezet vanuit Grasshopper 0409-bedframe-04.gh)
-# Draai in een NIEUW Rhino-document:  _-ScriptEditor _Run "<pad>/setup_bedframe04.py"
+# Hoofdeinde op +X (zoals het modulaire bed). Draai in een NIEUW Rhino-document:  _-ScriptEditor _Run "<pad>/setup_bedframe04.py"
 # Onderdelen komen uit bf04_library.3dm (zelfde map). Regels zijn getoetst aan 11 GH-varianten (afwijking < 1 cm).
 import json, os
 import scriptcontext as sc
@@ -17,6 +17,9 @@ LIB_PATHS = [os.path.join(HERE, "bf04_library.3dm"),
 RULES_SOURCE = r'''
 # Bedframe 04 - regels (puur Python, werkt in Rhino en in CPython). Eenheden cm, oorsprong midden bed, hoofdeinde -X.
 # Zijde: "links" = +Y, "rechts" = -Y (liggend in bed, kijkend naar het voeteneinde).
+# De regels werken in GH-coordinaten (hoofdeinde -X); deform() draait het resultaat 180 graden om Z, zodat het
+# hoofdeinde net als bij het modulaire bed op +X ligt. spec['explode'] = verplaatsing (cm, al gedraaid) bij 100% uit elkaar.
+ROTATE_180 = True
 REF = {  # onderdeel -> (L, W, H) van de GH-variant waaruit het komt
  'frame': (200,160,25), 'headboard': (200,160,40), 'matras01': (200,160,25), 'matras02': (200,160,40),
  'lat': (200,160,25), 'ns_klein': (210,180,50), 'ns_groot': (210,160,30), 'ns_plank': (210,180,30), 'ns_02': (200,160,40),
@@ -28,6 +31,7 @@ DEFAULT_CONFIG = {
  "lamp": "none", "lamp_side": "both",                                 # none|tubelight|moonlight|moonlight_small ; both|left|right
  "nightstand": "none", "nightstand_left": True, "nightstand_right": True,  # none|klein|groot|plank04|ns02
  "drawers": "none", "drawer_side": "front_left",                      # none|front|side ; front_left|front_right|back_left|back_right
+ "explode": 0,                                                        # 0..100 % uit elkaar (zoals het stapelbed)
 }
 NS_PART = {'klein': 'ns_klein', 'groot': 'ns_groot', 'plank04': 'ns_plank', 'ns02': 'ns_02'}
 LAMP_PART = {'tubelight': 'tube', 'moonlight': 'moon', 'moonlight_small': 'moons'}
@@ -39,13 +43,27 @@ def pw(t, bps):
         if t <= r1: return g0 + (t - r0) * (g1 - g0) / (r1 - r0)
     return t + bps[-1][1] - bps[-1][0]
 
-def deform(verts, spec):
+def deform(verts, spec, rotate=ROTATE_180):
     sx, sy, sz, my = spec.get('x', []), spec.get('y', []), spec.get('z', []), spec.get('mirror_y', False)
+    k = -1.0 if rotate else 1.0
     out = []
     for (x, y, z) in verts:
         y2 = pw(y, sy)
-        out.append((pw(x, sx), -y2 if my else y2, pw(z, sz)))
+        out.append((k * pw(x, sx), k * (-y2 if my else y2), pw(z, sz)))
     return out
+
+FRAME_PARTS = {  # onderdeel -> uit-elkaar-richting (cm, GH-coordinaten: h=hoofd -X, v=voet +X, l=+Y, r=-Y)
+ 'frame_hoek_hl': (-25, 25, 0), 'frame_hoek_hr': (-25, -25, 0), 'frame_hoek_vl': (25, 25, 0), 'frame_hoek_vr': (25, -25, 0),
+ 'frame_hoekplaat_hl': (-12, 12, 32), 'frame_hoekplaat_hr': (-12, -12, 32), 'frame_hoekplaat_vl': (12, 12, 32), 'frame_hoekplaat_vr': (12, -12, 32),
+ 'frame_ligger_zij_l': (0, 32, 10), 'frame_ligger_zij_r': (0, -32, 10), 'frame_ligger_kop_h': (-32, 0, 10), 'frame_ligger_kop_v': (32, 0, 10),
+ 'frame_middenligger': (0, 0, 18), 'frame_middenpoot': (0, 0, -0.0)}
+
+def _finish(P):
+    k = -1.0 if ROTATE_180 else 1.0
+    for name, part, spec, layer in P:
+        ex, ey, ez = spec.pop('_ex', (0, 0, 0))
+        spec['explode'] = [k * ex, k * ey, ez]
+    return P
 
 def slat_count(L): return int(round((L - 8) / 12.0))
 
@@ -56,19 +74,20 @@ def layout(cfg):
     hl, hw = L / 2, W / 2
     P = []
     # frame: hoekmodules vast, liggers rekken, staander rekt in z
-    P.append(('frame', 'frame', {'x': [(-63.7, -(hl - 36.3)), (63.7, hl - 36.3)], 'y': [(-43.7, -(hw - 36.3)), (43.7, hw - 36.3)],
-                                 'z': [(5, 5), (12.2, H - 12.8)]}, 'Frame'))
+    for fp in sorted(FRAME_PARTS):
+        P.append((fp, fp, {'x': [(-63.7, -(hl - 36.3)), (63.7, hl - 36.3)], 'y': [(-43.7, -(hw - 36.3)), (43.7, hw - 36.3)],
+                           'z': [(5, 5), (12.2, H - 12.8)], '_ex': FRAME_PARTS[fp]}, 'Frame'))
     if c['headboard']:
-        P.append(('headboard', 'headboard', {'x': [(-100, -hl)], 'y': [(-43.7, -(hw - 36.3)), (43.7, hw - 36.3)], 'z': [(40, H)]}, 'Hoofdbord'))
+        P.append(('headboard', 'headboard', {'x': [(-100, -hl)], 'y': [(-43.7, -(hw - 36.3)), (43.7, hw - 36.3)], 'z': [(40, H)], '_ex': (-45, 0, 25)}, 'Hoofdbord'))
     if c['mattress'] in ('01', '02'):
         Hr = REF['matras' + c['mattress']][2]
-        P.append(('matras', 'matras' + c['mattress'], {'x': [(-80, -(hl - 20)), (80, hl - 20)], 'y': [(-60, -(hw - 20)), (60, hw - 20)], 'z': [(Hr, H)]}, 'Matras'))
+        P.append(('matras', 'matras' + c['mattress'], {'x': [(-80, -(hl - 20)), (80, hl - 20)], 'y': [(-60, -(hw - 20)), (60, hw - 20)], 'z': [(Hr, H)], '_ex': (0, 0, 95)}, 'Matras'))
     if c['lattenbodem']:
         n = slat_count(L); step = (L - 8 - 7) / (n - 1)
         for i in range(n):
             x0 = -(hl - 4) + i * step
-            P.append(('lat_%02d_r' % i, 'lat_neg', {'x': [(-96, x0)], 'y': [(-77.88, -(hw - 2.12)), (-0.62, -0.62)], 'z': [(25, H)]}, 'Lattenbodem'))
-            P.append(('lat_%02d_l' % i, 'lat_pos', {'x': [(-96, x0)], 'y': [(0.62, 0.62), (77.88, hw - 2.12)], 'z': [(25, H)]}, 'Lattenbodem'))
+            P.append(('lat_%02d_r' % i, 'lat_neg', {'x': [(-96, x0)], 'y': [(-77.88, -(hw - 2.12)), (-0.62, -0.62)], 'z': [(25, H)], '_ex': (0, -6, 55)}, 'Lattenbodem'))
+            P.append(('lat_%02d_l' % i, 'lat_pos', {'x': [(-96, x0)], 'y': [(0.62, 0.62), (77.88, hw - 2.12)], 'z': [(25, H)], '_ex': (0, 6, 55)}, 'Lattenbodem'))
     sides = {'both': ('pos', 'neg'), 'left': ('pos',), 'right': ('neg',)}
     # nachtkastjes (links = +Y)
     if c['nightstand'] in NS_PART:
@@ -76,7 +95,7 @@ def layout(cfg):
         for s, on in (('pos', c['nightstand_left']), ('neg', c['nightstand_right'])):
             if not on: continue
             sg = 1 if s == 'pos' else -1
-            spec = {'x': [(-Lr / 2.0, -hl)], 'y': [(sg * Wr / 2.0, sg * hw)]}
+            spec = {'x': [(-Lr / 2.0, -hl)], 'y': [(sg * Wr / 2.0, sg * hw)], '_ex': (-10, sg * 40, 0)}
             if nm in ('ns_plank', 'ns_02'): spec['z'] = [(Hr, H)]
             P.append(('nachtkastje_' + ('links' if s == 'pos' else 'rechts'), nm + '_' + s, spec, 'Nachtkastje'))
     # lampen: met hoofdbord aan het hoofdbord, anders op de zijligger
@@ -87,16 +106,18 @@ def layout(cfg):
         for s in sides[c['lamp_side']]:
             src = s if s in have else have[0]
             sg = 1 if src == 'pos' else -1
-            spec = {'y': [(sg * Wr / 2.0, sg * hw)], 'z': [(Hr, H)], 'mirror_y': src != s}
+            ss = 1 if s == 'pos' else -1
+            spec = {'y': [(sg * Wr / 2.0, sg * hw)], 'z': [(Hr, H)], 'mirror_y': src != s,
+                    '_ex': (-20, ss * 12, 30) if c['headboard'] else (0, ss * 28, 12)}
             if base.endswith('_hb'): spec['x'] = [(-Lr / 2.0, -hl)]
             P.append(('lamp_' + ('links' if s == 'pos' else 'rechts'), base + '_' + src, spec, 'Verlichting'))
             if base.startswith('tube'):  # metalen eindkappen + clips in framekleur
-                P.append(('lampkap_' + ('links' if s == 'pos' else 'rechts'), base + '_caps_' + src, spec, 'Frame'))
+                P.append(('lampkap_' + ('links' if s == 'pos' else 'rechts'), base + '_caps_' + src, dict(spec), 'Frame'))
     # lades
     if c['drawers'] == 'front':
         Lr, Wr, Hr = REF['lade_front']
         P.append(('lade_voeteneinde', 'lade_front', {'x': [(25, 25), (97.1, hl - 7.9)], 'y': [(-40, -40 - (W - Wr) / 4.0), (40, 40 + (W - Wr) / 4.0)],
-                                                  'z': [(5, 5), (Hr - 5, H - 5)]}, 'Lades'))
+                                                  'z': [(5, 5), (Hr - 5, H - 5)], '_ex': (50, 0, 0)}, 'Lades'))
     elif c['drawers'] == 'side':
         fb, lr = c['drawer_side'].split('_')
         if lr == 'right':
@@ -106,8 +127,9 @@ def layout(cfg):
             Lr, Wr, Hr = REF['lade_side_left']
             spec = {'x': [(-60, -(hl - 40)), (-5, -5)], 'y': [(10, 10), (Wr / 2.0 - 10, hw - 10)], 'z': [(5, 5), (Hr - 5, H - 5)]}; part = 'lade_side_left'
         spec['mirror_y'] = (fb == 'back')
+        spec['_ex'] = (0, -50 if fb == 'back' else 50, 0)
         P.append(('lade_' + c['drawer_side'], part, spec, 'Lades'))
-    return P
+    return _finish(P)
 
 '''
 
@@ -130,12 +152,14 @@ def make(part, spec):
     if src is None: return None
     m = src.DuplicateMesh()
     vs = [(v.X, v.Y, v.Z) for v in src.Vertices]
+    ex = spec.get('explode', [0, 0, 0]); t = max(0.0, min(100.0, float(_cfg.get('explode', 0)))) / 100.0
     for i, (x, y, z) in enumerate(deform(vs, spec)):
-        m.Vertices.SetVertex(i, x * MM, y * MM, z * MM)
+        m.Vertices.SetVertex(i, (x + ex[0] * t) * MM, (y + ex[1] * t) * MM, (z + ex[2] * t) * MM)
     if spec.get('mirror_y'): m.Flip(True, True, True)
     m.Normals.ComputeNormals(); m.Unweld(0.5236, True); m.Compact()  # scherpe randen > 30 graden
     return m
-_items = layout(dict(bed04_config or {}))
+_cfg = dict(bed04_config or {})
+_items = layout(_cfg)
 def geo(layers):
     out = []
     for name, part, spec, layer in _items:
@@ -217,6 +241,7 @@ const G = [
  ["Hoofdbord & bodem", [["headboard","Hoofdbord",[[false,"Nee"],[true,"Ja"]]], ["lattenbodem","Lattenbodem",[[true,"Ja"],[false,"Nee"]]], ["mattress","Matras",[["none","Geen"],["01","Matras 01"],["02","Matras 02"]]]]],
  ["Verlichting", [["lamp","Lamp",[["none","Geen"],["tubelight","Tubelight"],["moonlight","Moonlight"],["moonlight_small","Moonlight klein"]]], ["lamp_side","Zijde",[["both","Beide"],["left","Links"],["right","Rechts"]]]]],
  ["Nachtkastje", [["nightstand","Type",[["none","Geen"],["klein","Klein"],["groot","Groot"],["plank04","Plankje °04"],["ns02","°02 hangend"]]], ["nightstand_left","Links",[[true,"Ja"],[false,"Nee"]]], ["nightstand_right","Rechts",[[true,"Ja"],[false,"Nee"]]]]],
+ ["Uit elkaar", [["explode","",[[0,"In elkaar"],[25,"25%"],[50,"50%"],[75,"75%"],[100,"Uit elkaar"]]]]],
  ["Lades", [["drawers","Positie",[["none","Geen"],["front","Voeteneinde"],["side","Zijkant"]]], ["drawer_side","Zijkant",[["front_left","Voor · hoofd"],["front_right","Voor · voet"],["back_left","Achter · hoofd"],["back_right","Achter · voet"]]]]],
 ];
 root.innerHTML = `<style>
