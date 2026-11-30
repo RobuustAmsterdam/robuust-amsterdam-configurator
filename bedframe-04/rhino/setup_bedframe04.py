@@ -20,13 +20,15 @@ RULES_SOURCE = r'''
 # De regels werken in GH-coordinaten (hoofdeinde -X); deform() draait het resultaat 180 graden om Z, zodat het
 # hoofdeinde net als bij het modulaire bed op +X ligt. spec['explode'] = verplaatsing (cm, al gedraaid) bij 100% uit elkaar.
 ROTATE_180 = True
+FRAME_EXTRA = 2.0      # frame = matrasmaat + 2 cm (breedte en lengte)
+HEADBOARD_TOP = 90.0   # bovenkant hoofdbord vanaf de grond (cm)
 REF = {  # onderdeel -> (L, W, H) van de GH-variant waaruit het komt
  'frame': (200,160,25), 'headboard': (200,160,40),
  'lat': (200,160,25), 'ns_klein': (210,180,50), 'ns_groot': (210,160,30), 'ns_plank': (210,180,30), 'ns_02': (200,160,40),
  'tube_hb': (210,180,50), 'tube_free': (210,180,30), 'moon_hb': (210,160,20), 'moon_free': (210,180,45),
  'moons_hb': (200,160,40), 'moons_free': (200,180,35), 'lade_front': (210,180,50), 'lade_side_right': (200,180,35), 'lade_side_left': (200,160,40)}
 DEFAULT_CONFIG = {
- "width": 160, "length": 200, "slat_height": 25, "color": "Black",
+ "width": 160, "length": 200, "slat_height": 24,       # matrasmaat (cm); slat_height = basis lattenbodem (cm) -> frame 38 cm "color": "Black",
  "headboard": False, "lattenbodem": True, "mattress": "01",          # "01" (26 cm, stapelbed-matras) | "02" (21 cm, golf-stiksels) | "none"
  "lamp": "none", "lamp_side": "both",                                 # none|tubelight|moonlight|moonlight_small ; both|left|right
  "nightstand": "none", "nightstand_left": True, "nightstand_right": True,  # none|klein|groot|plank04|ns02
@@ -87,24 +89,29 @@ def slat_count(L): return int(round((L - 8) / 12.0))
 def layout(cfg):
     """-> lijst (naam_in_doc, bibliotheek-onderdeel, spec, laag)"""
     c = dict(DEFAULT_CONFIG); c.update(cfg or {})
-    L, W, H = float(c['length']), float(c['width']), float(c['slat_height'])
-    hl, hw = L / 2, W / 2
+    # Maten (Robuust): matras B x L; frame = matras + 2 cm; basis lattenbodem (onderkant latten) = slat_height (standaard 24 cm)
+    # -> bovenkant frame = basis + 14 (24 -> 38 cm); hoofdbord altijd 90 cm vanaf de grond.
+    L, W = float(c['length']), float(c['width'])
+    Lf, Wf = L + FRAME_EXTRA, W + FRAME_EXTRA
+    H = float(c['slat_height']) + 0.6            # interne GH-referentiehoogte (latten liggen op H - 0,6)
+    hl, hw = Lf / 2, Wf / 2
     P = []
     # frame: hoekmodules vast, liggers rekken, staander rekt in z
     for fp in sorted(FRAME_PARTS):
         P.append((fp, fp, {'x': [(-63.7, -(hl - 36.3)), (63.7, hl - 36.3)], 'y': [(-43.7, -(hw - 36.3)), (43.7, hw - 36.3)],
                            'z': [(5, 5), (12.2, H - 12.8)], '_ex': FRAME_PARTS[fp]}, 'Frame'))
     if c['headboard']:
-        P.append(('headboard', 'headboard', {'x': [(-100, -hl)], 'y': [(-43.7, -(hw - 36.3)), (43.7, hw - 36.3)], 'z': [(40, H)], '_ex': (-45, 0, 25)}, 'Hoofdbord'))
+        P.append(('headboard', 'headboard', {'x': [(-100, -hl)], 'y': [(-43.7, -(hw - 36.3)), (43.7, hw - 36.3)],
+                                             'z': [(50, H + 10), (100, HEADBOARD_TOP - 5.4)], '_ex': (-45, 0, 25)}, 'Hoofdbord'))
     if c['mattress'] in ('01', '02'):
         # Zelfde Robuust-matras als het stapelbed (Rhino MATTRESS_SOURCE; 01 = 26 cm, 02 = 22 cm): mm, x = lengte vanaf
         # voeteneinde, y = breedte, hoek op de oorsprong. Plaatsen: x0.1 (mm -> cm) en verschuiven; ligt op de latten (H + 1,4).
         # 01 = stapelbed-matras (26 cm); 02 = golf-matras (GH "Matras 01", 21 cm) in dezelfde opbouw: bestand mattress_<B>x<L>_golf
         P.append(('matras', 'mattress_glb', {'glb': {'width': int(W), 'length': int(L), 'model': c['mattress'],
                                                      'file': 'mattress_%dx%d_%s' % (W, L, '01' if c['mattress'] == '01' else 'golf')},
-                                             'scale': 0.1, 'translate': [-hl, -hw, H + 1.4], '_ex': (0, 0, 95)}, 'Matras'))
+                                             'scale': 0.1, 'translate': [-L / 2, -W / 2, H + 1.4], '_ex': (0, 0, 95)}, 'Matras'))
     if c['lattenbodem']:
-        n = slat_count(L); step = (L - 8 - 7) / (n - 1)
+        n = slat_count(Lf); step = (Lf - 8 - 7) / (n - 1)
         for i in range(n):
             x0 = -(hl - 4) + i * step
             P.append(('lat_%02d_r' % i, 'lat_neg', {'x': [(-96, x0)], 'y': [(-77.88, -(hw - 2.12)), (-0.62, -0.62)], 'z': [(25, H)], '_ex': (0, -6, 55)}, 'Lattenbodem'))
@@ -137,7 +144,7 @@ def layout(cfg):
     # lades
     if c['drawers'] == 'front':
         Lr, Wr, Hr = REF['lade_front']
-        P.append(('lade_voeteneinde', 'lade_front', {'x': [(25, 25), (97.1, hl - 7.9)], 'y': [(-40, -40 - (W - Wr) / 4.0), (40, 40 + (W - Wr) / 4.0)],
+        P.append(('lade_voeteneinde', 'lade_front', {'x': [(25, 25), (97.1, hl - 7.9)], 'y': [(-40, -40 - (Wf - Wr) / 4.0), (40, 40 + (Wf - Wr) / 4.0)],
                                                   'z': [(5, 5), (Hr - 5, H - 5)], '_ex': (50, 0, 0)}, 'Lades'))
     elif c['drawers'] == 'side':
         fb, lr = c['drawer_side'].split('_')
@@ -289,8 +296,8 @@ style_applied = str(cfg.get("color", "Black"))
 CONFIG_UI = r'''
 const cfg = Object.assign({}, value || {});
 const G = [
- ["Maat", [["width","Breedte",[[160,"160"],[180,"180"]]], ["length","Lengte",[[200,"200"],[210,"210"]]]]],
- ["Hoogte lattenbodem (cm)", [["slat_height","",[[20,"20"],[25,"25"],[30,"30"],[35,"35"],[40,"40"],[45,"45"],[50,"50"]]]]],
+ ["Matrasmaat (frame +2 cm)", [["width","Breedte",[[160,"160"],[180,"180"]]], ["length","Lengte",[[200,"200"],[210,"210"]]]]],
+ ["Basis lattenbodem (cm) · frame = +14", [["slat_height","",[[20,"20"],[24,"24 · frame 38"],[30,"30"],[35,"35"],[40,"40"],[45,"45"],[50,"50"]]]]],
  ["Kleur", [["color","",[["Black","Zwart"],["WarmGray","Warm grijs"],["Burgundy","Bordeaux"]]]]],
  ["Hoofdbord & bodem", [["headboard","Hoofdbord",[[false,"Nee"],[true,"Ja"]]], ["lattenbodem","Lattenbodem",[[true,"Ja"],[false,"Nee"]]], ["mattress","Matras",[["none","Geen"],["01","Matras 01 (26 cm)"],["02","Matras 02 (21 cm, golf)"]]]]],
  ["Verlichting", [["lamp","Lamp",[["none","Geen"],["tubelight","Tubelight"],["moonlight","Moonlight"],["moonlight_small","Moonlight klein"]]], ["lamp_side","Zijde",[["both","Beide"],["left","Links"],["right","Rechts"]]]]],

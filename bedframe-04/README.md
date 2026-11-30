@@ -9,6 +9,14 @@ Getoetst tegen 11 Grasshopper-varianten: afwijking < 1 cm (`vergelijk_gh_vs_rhin
 | `web/bedframe04.ts` | `layout(cfg)` → lijst `{name, part, spec, layer}`; `spec.explode` = verplaatsing (cm) bij 100 % uit elkaar; `deform(positions, spec)` rekt een onderdeel stuksgewijs-lineair naar maat/hoogte. 1-op-1 gelijk aan de Python-regels (getest). |
 | `rhino/` | Live Script, regels, onderdelenbibliotheek (`bf04_library.3dm`) en de scripts waarmee alles uit Grasshopper is gehaald en getoetst. |
 
+## Maten
+| | |
+|---|---|
+| Frame breedte / lengte | matrasmaat + 2 cm |
+| Basis lattenbodem | 24 cm (instelbaar) |
+| Bovenkant frame | basis + 14 → 38 cm |
+| Hoofdbord | 90 cm vanaf de grond |
+
 ## Opties
 Maat 160/180 × 200/210 · lattenbodemhoogte 20–50 cm · kleur Black `#2B2B2B` / WarmGray `#DBD9D3` / Burgundy `#701F29` · hoofdbord · lattenbodem · matras 01/02 · lamp (Tubelight, Moonlight, Moonlight klein; links/rechts/beide) · nachtkastje (Klein, Groot, Plankje °04, °02 hangend; links/rechts) · lades (voeteneinde of zijkant voor/achter × hoofd/voet).
 
