@@ -10,3 +10,6 @@ Signature-matras, rechtstreeks uit Rhino (`mattress/rhino/setup_modular_bed.py` 
 | `rhino/` | Rhino 8-scripts (bron van de geometrie, PBR-materialen, export). |
 
 Opnieuw genereren: in Rhino `export_mattress_meshes.py` draaien → JSON → GLB (gltf-transform: weld, simplify 0,45, quantize, meshopt).
+
+## bedframe-04/
+Bedframe °04 (uit Grasshopper): onderdelen-GLB + regels (`web/bedframe04.ts`) + Rhino Live Script. Zie `bedframe-04/README.md`.
