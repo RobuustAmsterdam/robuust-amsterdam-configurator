@@ -200,6 +200,7 @@ export function layout(cfgIn: Partial<Bedframe04SConfig>): Item[] {
     const ex = FRAME_PARTS['frame_hoek_' + k], e = k[0], s = k[1];
     for (const [kant, rail] of [['kop', 'kop_' + e], ['zij', 'zij_' + s]])
       if (railTall(rail, e)) P.push({ name: `hoek_${k}_beugel_${kant}`, part: `hoek_beugel_${kant}_${k}`, spec: { x: xb(hl), y: yb(hwu, ycu), z: [[24, Ptop - 14.4]], _ex: [...ex] as [number, number, number] }, layer: 'Frame' });
+      else if (kant === 'zij' && c.valrand === 'rondom') P.push({ name: `hoek_${k}_beugel_zij`, part: `hoek_beugel_zij_${k}`, spec: { x: xb(hl), y: yb(hwu, ycu), z: [[24, Zt - 14.4]], _ex: [...ex] as [number, number, number] }, layer: 'Frame' });
   }
   P = P.concat(slats('boven_lat_', Lf, hwu, Hu, ycu, 'Lattenbodem boven', 120));
   if (c.mattress_boven === '01' || c.mattress_boven === '02') P.push(mattress('matras_boven', Wu, L, c.mattress_boven, Lf, Wuf, Hu, ycu, [0, 0, 160]));
@@ -254,5 +255,7 @@ export function layout(cfgIn: Partial<Bedframe04SConfig>): Item[] {
   if (mode === 'hoogslaper' && c.bureau)
     P.push({ name: 'bureau', part: 'bureau_blad', spec: { x: [[-48, -(hl - 1) + 2], [48, hl - 1 - 2]], y: [[1, ycu - hwu + 1], [59, ycu - hwu + DESK_D - 1]],
       z: [[0, DESK_Z - 3]], _ex: [0, 40, 0] }, layer: 'Bureau' });
+  for (const q of [...P]) if (q.layer === 'Bovenbed' && q.part.startsWith('frame_ligger_'))
+    P.push({ name: q.name + '_zet', part: 'zetting_' + q.part.slice('frame_ligger_'.length), spec: { ...q.spec }, layer: 'Bovenbed' });
   return finish(P);
 }

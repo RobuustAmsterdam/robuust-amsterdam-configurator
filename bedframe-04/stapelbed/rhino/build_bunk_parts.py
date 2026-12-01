@@ -34,11 +34,11 @@ def add(name, man):
 # ladder (referentie: voorzijde +Y, zijplaat buitenvlak y = 80; ladder buiten de valrand-opening)
 # boom: gezette strip 6 x 3 cm (R1), z 0..100 ; haak: plaat over de ligger (bovenkant ligger z = 100) met lip aan de binnenkant
 add('ladder_boom_x', rr(6, 3, 1.0, 0, 82.5).extrude(100))                      # langs voorzijde (ladder in XZ-vlak)
-add('ladder_haak_x', rounded_box(-3, 3, 76.0, 84.0, 100, 100.6, 0.25) + rounded_box(-3, 3, 76.0, 76.6, 96.5, 100.6, 0.25))
+add('ladder_haak_x', rounded_box(-3, 3, 76.4, 84.0, 100, 100.6, 0.25) + rounded_box(-3, 3, 76.4, 77.0, 96.5, 100.6, 0.25))
 add('ladder_sport_x', m.Manifold.cylinder(40, 1.5, 1.5, SEG).transform(np.array([[0, 0, 1., -20], [0, 1., 0, 82.5], [-1., 0, 0, 0]])))
 # kopladder (ladder in YZ-vlak aan het voeteneinde, buitenvlak x = 100)
 add('ladder_boom_y', rr(3, 6, 1.0, 102.5, 0).extrude(100))
-add('ladder_haak_y', rounded_box(96.0, 104.0, -3, 3, 100, 100.6, 0.25) + rounded_box(96.0, 96.6, -3, 3, 96.5, 100.6, 0.25))
+add('ladder_haak_y', rounded_box(96.4, 104.0, -3, 3, 100, 100.6, 0.25) + rounded_box(96.4, 97.0, -3, 3, 96.5, 100.6, 0.25))
 add('ladder_sport_y', m.Manifold.cylinder(40, 1.5, 1.5, SEG).transform(np.array([[0, 0, 1., 102.5], [1., 0, 0, -20], [0, 1., 0, 0]])[[0, 1, 2]] @ np.diag([1, 1, 1, 1.]) if False else np.array([[1., 0, 0, 102.5], [0, 0, 1., -20], [0, -1., 0, 0]])))
 # platen: dunne plaat 0,3 cm met R2-hoeken; XZ (normaal y) en YZ (normaal x); referentie -50..50 x 0..100
 add('plaat_xz', rr(100, 100, 2.0, 0, 50).extrude(0.3).transform(np.array([[1., 0, 0, 0], [0, 0, 1., 0], [0, 1., 0, 0]])))   # x, y=0..0.3, z=0..100
@@ -59,8 +59,18 @@ for p in fr.split(only_watertight=False):
     if not plaat and len(p.faces) != 1834:                                   # beugel + bouten (zonder lattensteun): 2e verbindingspunt
         kant = 'kop' if (x1 - x0) < (y1 - y0) else 'zij'                     # beugel/bouten op de kopvleugel (smal in x) of zijvleugel
         grp.setdefault('hoek_beugel_%s_%s' % (kant, k), []).append(p)
+for rail in ('zij_l', 'zij_r', 'kop_h', 'kop_v'):      # afgeronde bovenrand van de valbeveiliging (ref: bovenkant rail z 38,4)
+    Vr, Fr = L['frame_ligger_' + rail]; Vr = np.asarray(Vr, float); top = Vr[:, 2] >= 37.9
+    x0, y0 = Vr[top].min(0)[:2]; x1, y1 = Vr[top].max(0)[:2]
+    add('zetting_' + rail, rounded_box(x0, x1, y0, y1, 37.9, 38.4, 0.25))
+# 3) 2e beugel (zij) voor de voorste voetpost: spiegel van de beugel van de tegenoverliggende hoek (y-symmetrie)
 for k, ps in sorted(grp.items()):
     m2 = trimesh.util.concatenate(ps); V2, F2, N2 = weighted_normals.compute(np.asarray(m2.vertices, float), np.asarray(m2.faces)); NEW[k] = (V2, F2, N2)
+for k in ('hl', 'hr', 'vl', 'vr'):
+    if ('hoek_beugel_zij_' + k) not in NEW:
+        src = 'hoek_beugel_zij_' + ('vr' if k[0] == 'v' else 'hr')
+        if src in NEW:
+            V, F, Nn = NEW[src]; V2 = np.asarray(V, float) * [1, -1, 1]; NEW['hoek_beugel_zij_' + k] = (V2, np.asarray(F)[:, ::-1], np.asarray(Nn, float) * [1, -1, 1])
 for k, (V, F, Nn) in NEW.items():
     print('%-16s %6d' % (k, len(F)), np.round(np.r_[np.min(V, 0), np.max(V, 0)], 2))
 LS = dict(L); NS = dict(N)

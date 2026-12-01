@@ -185,6 +185,8 @@ def layout(cfg):
         for kant, rail in (('kop', 'kop_' + e), ('zij', 'zij_' + s_)):
             if rail_tall(rail, e):
                 P.append(('hoek_%s_beugel_%s' % (k, kant), 'hoek_beugel_%s_%s' % (kant, k), {'x': _x(hl), 'y': _y(hwu, ycu), 'z': [(24.0, Ptop - 14.4)], '_ex': ex}, 'Frame'))
+            elif kant == 'zij' and c['valrand'] == 'rondom':     # voorste voetpost (naast de ladder): 2e verbindingspunt ook op de lage ligger
+                P.append(('hoek_%s_beugel_zij' % k, 'hoek_beugel_zij_' + k, {'x': _x(hl), 'y': _y(hwu, ycu), 'z': [(24.0, Zt - 14.4)], '_ex': ex}, 'Frame'))
     P += _slats('boven_lat_', Lf, hwu, Hu, ycu, 'Lattenbodem boven', 120)
     if c['mattress_boven'] in ('01', '02'):
         P.append(_mattress('matras_boven', int(Wu), int(L), c['mattress_boven'], Lf, Wuf, Hu, ycu, (0, 0, 160)))
@@ -241,4 +243,8 @@ def layout(cfg):
     if mode == 'hoogslaper' and c['bureau']:
         P.append(('bureau', 'bureau_blad', {'x': [(-48, -(hl - 1.0) + 2), (48, hl - 1.0 - 2)], 'y': [(1, ycu - hwu + 1.0), (59, ycu - hwu + DESK_D - 1)],
                                             'z': [(0, DESK_Z - 3.0)], '_ex': (0, 40, 0)}, 'Bureau'))
+    # afgeronde bovenrand (zetting) op elke rail van het bovenbed, met dezelfde spec als de rail zelf
+    for nm, fp, spec, layer in list(P):
+        if layer == 'Bovenbed' and fp.startswith('frame_ligger_'):
+            P.append((nm + '_zet', 'zetting_' + fp[len('frame_ligger_'):], dict(spec), 'Bovenbed'))
     return _finish(P)
