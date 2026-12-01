@@ -149,38 +149,47 @@ def layout(cfg):
     # ---- bovenbed: zijplaten (+ koppelingen hierboven); bij onder breder voor de voorste hoeken een ingekorte hoekpoot
     zup = [(0.0, Zt - 14.3 - 0.3), (24.0, Zt - 14.4), (38.4, Zt)]   # hoekpoot ingekort: onderkant gelijk met de ligger
     zrail = [(24.1, Zt - 14.3), (38.4, Zt)]
+    # dragers (liggers) van het bovenbed lopen door tot de bovenkant van de hoeken en zijn zo ook de valbeveiliging;
+    # aan de hoeken 2 verbindingspunten: de koppeling op ligger-hoogte + een extra beugel bovenin
+    ztall = [(24.1, Zt - 14.3), (24.7, Zt - 13.7), (38.4, Ptop)]
+    front_ladder = ladder in ('voor_voeteneinde', 'voor_hoofdeinde') and mode != 'onder_breder'
+    sgn_l = 1 if ladder == 'voor_voeteneinde' else -1
+    def rail_tall(rail, end):          # end: 'h' (hoofdeinde) | 'v' (voeteneinde)
+        if rail == 'zij_r' or rail == 'kop_h': return True
+        if rail == 'kop_v': return ladder != 'voeteneinde'
+        if c['valrand'] != 'rondom': return False
+        if front_ladder: return (end == 'h') == (sgn_l == 1)
+        return True
     for fp, ex in sorted(B.FRAME_PARTS.items()):
         if fp in ('frame_middenpoot',): continue
         nm = fp.replace('frame_', 'boven_')
         if fp == 'frame_middenligger':
             P.append((nm, fp, {'x': _x(hl), 'y': _y(hwu, ycu), 'z': [(20.3, Hu - 4.3), (24.3, Hu - 0.3)], '_ex': (0, 0, 60)}, 'Bovenbed'))
             continue
-        if fp.startswith('frame_hoek_') and fp[len('frame_hoek_'):] in tall: continue
-        z = zup if fp.startswith('frame_hoek_') else zrail
-        P.append((nm, fp, {'x': _x(hl), 'y': _y(hwu, ycu), 'z': z, '_ex': (ex[0], ex[1], 70 + ex[2])}, 'Bovenbed'))
+        if fp.startswith('frame_hoek_'):
+            if fp[len('frame_hoek_'):] in tall: continue
+            P.append((nm, fp, {'x': _x(hl), 'y': _y(hwu, ycu), 'z': zup, '_ex': (ex[0], ex[1], 70 + ex[2])}, 'Bovenbed'))
+            continue
+        rail = fp[len('frame_ligger_'):]
+        exv = (ex[0], ex[1], 70 + ex[2])
+        if rail == 'zij_l' and front_ladder and c['valrand'] == 'rondom':
+            xa = sgn_l * (hl - 36.3 - 1.0 - LADDER_W - 1.0)          # hoog deel tot 1 cm voor de ladder, daarna ligger-hoogte (1 plaat met trap)
+            a, b = (-(hl - 36.3), xa) if sgn_l == 1 else (xa, hl - 36.3)
+            P.append((nm, fp, {'x': [(-63.7, a), (63.7, b)], 'y': _y(hwu, ycu), 'z': ztall, '_ex': exv}, 'Bovenbed'))
+            a, b = (xa, hl - 36.3) if sgn_l == 1 else (-(hl - 36.3), xa)
+            P.append((nm + '_laag', fp, {'x': [(-63.7, a), (63.7, b)], 'y': _y(hwu, ycu), 'z': zrail, '_ex': exv}, 'Bovenbed'))
+            continue
+        P.append((nm, fp, {'x': _x(hl), 'y': _y(hwu, ycu), 'z': ztall if rail_tall(rail, 'h') else zrail, '_ex': exv}, 'Bovenbed'))
+    for k in tall:     # 2e verbindingspunt bovenin, alleen waar de aansluitende drager hoog is
+        ex = B.FRAME_PARTS['frame_hoek_' + k]; e, s_ = k[0], k[1]
+        for kant, rail in (('kop', 'kop_' + e), ('zij', 'zij_' + s_)):
+            if rail_tall(rail, e):
+                P.append(('hoek_%s_beugel_%s' % (k, kant), 'hoek_beugel_%s_%s' % (kant, k), {'x': _x(hl), 'y': _y(hwu, ycu), 'z': [(24.0, Ptop - 14.4)], '_ex': ex}, 'Frame'))
     P += _slats('boven_lat_', Lf, hwu, Hu, ycu, 'Lattenbodem boven', 120)
     if c['mattress_boven'] in ('01', '02'):
         P.append(_mattress('matras_boven', int(Wu), int(L), c['mattress_boven'], Lf, Wuf, Hu, ycu, (0, 0, 160)))
-    # ---- valrand tussen de hoeken, vlak met de buitenkant (hoofdbordpaneel-stijl)
-    zg = [(66.0, Zg - 1.4), (100.0, Ptop - 5.4)]
     xi = hl - 36.3 - 0.5                                   # binnenkant hoek langs de lange zijde (0,5 cm speling)
     y_back = ycu - (hwu - 36.3) + 0.5                      # binnenkant achterhoek langs de kop
-    y_front = ycu + hwu - 4.45 if mode == 'onder_breder' else ycu + hwu - 36.3 - 0.5
-    def seg(a, b): return [(-70, a + 5.55), (70, b - 5.55)]
-    P.append(('valrand_kop_h', 'paneel_kop_h', {'x': [(-100, -hl + 2.4)], 'y': seg(y_back, y_front), 'z': list(zg), '_ex': (-40, 0, 60)}, 'Valrand'))
-    if ladder != 'voeteneinde':
-        P.append(('valrand_kop_v', 'paneel_kop_v', {'x': [(100, hl - 2.4)], 'y': seg(y_back, y_front), 'z': list(zg), '_ex': (40, 0, 60)}, 'Valrand'))
-    P.append(('valrand_achter', 'valrand_neg', {'x': seg(-xi, xi), 'y': [(-43.7, ycu - (hwu - 36.3) + 2.4)], 'z': list(zg), '_ex': (0, -40, 60)}, 'Valrand'))
-    if c['valrand'] == 'rondom':
-        yv = [(43.7, ycu + hwu - 36.3 - 2.4)]
-        xf = hl - 4.45 if mode == 'onder_breder' else xi
-        if ladder in ('voor_voeteneinde', 'voor_hoofdeinde'):
-            sgn = 1 if ladder == 'voor_voeteneinde' else -1
-            xa = sgn * (hl - 36.3 - 1.0 - LADDER_W - 1.0)  # opening: ladder + 1 cm
-            a, b = (-xf, xa) if sgn == 1 else (xa, xf)
-            P.append(('valrand_voor', 'valrand_pos', {'x': seg(a, b), 'y': yv, 'z': list(zg), '_ex': (0, 40, 60)}, 'Valrand'))
-        else:
-            P.append(('valrand_voor', 'valrand_pos', {'x': seg(-xf, xf), 'y': yv, 'z': list(zg), '_ex': (0, 40, 60)}, 'Valrand'))
     # ---- ladder
     rung_z = []
     z = RUNG
@@ -215,12 +224,20 @@ def layout(cfg):
     zp0 = 6.0 if mode == 'hoogslaper' else 40.0; zp1 = Zt - 14.3 - 1.0
     zpl = [(2, zp0 + 2), (98, zp1 - 2)]
     yb_front = ycu + hwu - 9.5 if mode == 'onder_breder' else ycu + hwu - 36.3 - 0.5
+    def beugels(pname, kant, corners, ex):       # paneel vast aan de hoeken: beugel onder + boven (zelfde koppeling als de dragers)
+        for k in corners:
+            if k not in tall: continue
+            for pos, z0 in (('onder', zp0 + 2), ('boven', zp1 - 2 - 14.3)):
+                P.append(('%s_beugel_%s_%s' % (pname, k, pos), 'hoek_beugel_%s_%s' % (kant, k), {'x': _x(hl), 'y': _y(hwu, ycu), 'z': [(24.1, z0)], '_ex': ex}, 'Panelen'))
     if c['panel_back']:
         P.append(('paneel_achter', 'plaat_xz', {'x': [(-48, -xi + 2), (48, xi - 2)], 'y': [(0, ycu - hwu)], 'z': zpl, '_ex': (0, -50, 0)}, 'Panelen'))
+        beugels('paneel_achter', 'zij', ('hr', 'vr'), (0, -50, 0))
     for key, e, sx in (('panel_head', 'h', -1), ('panel_foot', 'v', 1)):
         if c[key]:
-            P.append(('paneel_' + ('hoofd' if e == 'h' else 'voet'), 'plaat_yz', {'x': [(0, -hl if sx < 0 else hl - 0.3)],
+            pn = 'paneel_' + ('hoofd' if e == 'h' else 'voet')
+            P.append((pn, 'plaat_yz', {'x': [(0, -hl if sx < 0 else hl - 0.3)],
                       'y': [(-48, y_back + 2), (48, yb_front - 2)], 'z': zpl, '_ex': (sx * 50, 0, 0)}, 'Panelen'))
+            beugels(pn, 'kop', (e + 'l', e + 'r'), (sx * 50, 0, 0))
     if mode == 'hoogslaper' and c['bureau']:
         P.append(('bureau', 'bureau_blad', {'x': [(-48, -(hl - 1.0) + 2), (48, hl - 1.0 - 2)], 'y': [(1, ycu - hwu + 1.0), (59, ycu - hwu + DESK_D - 1)],
                                             'z': [(0, DESK_Z - 3.0)], '_ex': (0, 40, 0)}, 'Bureau'))

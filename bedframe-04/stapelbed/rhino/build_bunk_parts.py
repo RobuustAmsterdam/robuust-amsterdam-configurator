@@ -56,6 +56,9 @@ for p in fr.split(only_watertight=False):
     k = ('v' if c[0] > 0 else 'h') + ('l' if c[1] > 0 else 'r')
     plaat = (x1 - x0) > 30 and (y1 - y0) > 30 and len(p.faces) < 600      # 460 / 48 / 212
     grp.setdefault(('hoek_plaat_' if plaat else 'hoek_koppeling_') + k, []).append(p)
+    if not plaat and len(p.faces) != 1834:                                   # beugel + bouten (zonder lattensteun): 2e verbindingspunt
+        kant = 'kop' if (x1 - x0) < (y1 - y0) else 'zij'                     # beugel/bouten op de kopvleugel (smal in x) of zijvleugel
+        grp.setdefault('hoek_beugel_%s_%s' % (kant, k), []).append(p)
 for k, ps in sorted(grp.items()):
     m2 = trimesh.util.concatenate(ps); V2, F2, N2 = weighted_normals.compute(np.asarray(m2.vertices, float), np.asarray(m2.faces)); NEW[k] = (V2, F2, N2)
 for k, (V, F, Nn) in NEW.items():

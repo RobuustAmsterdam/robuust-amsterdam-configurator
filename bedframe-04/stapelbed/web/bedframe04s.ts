@@ -166,30 +166,44 @@ export function layout(cfgIn: Partial<Bedframe04SConfig>): Item[] {
       P.push({ name: `staander_${e}_l`, part: `post_${e}_pos`, spec: { x: [[sx * 100, sx * (hl + 8.9)]], y: yb(hwu, ycu), z: zpost.map(p => [...p] as [number, number]), _ex: [sx * 30, 25, 40] }, layer: 'Staanders' });
   // bovenbed
   const zup: Bp = [[0, Zt - 14.3 - 0.3], [24, Zt - 14.4], [38.4, Zt]], zrail: Bp = [[24.1, Zt - 14.3], [38.4, Zt]];
+  // dragers van het bovenbed lopen door tot de bovenkant van de hoeken (= valbeveiliging); 2 verbindingspunten per hoek
+  const ztall: Bp = [[24.1, Zt - 14.3], [24.7, Zt - 13.7], [38.4, Ptop]];
+  const frontLadder = (ladder === 'voor_voeteneinde' || ladder === 'voor_hoofdeinde') && mode !== 'onder_breder';
+  const sgnL = ladder === 'voor_voeteneinde' ? 1 : -1;
+  const railTall = (rail: string, end: string): boolean => {
+    if (rail === 'zij_r' || rail === 'kop_h') return true;
+    if (rail === 'kop_v') return ladder !== 'voeteneinde';
+    if (c.valrand !== 'rondom') return false;
+    if (frontLadder) return (end === 'h') === (sgnL === 1);
+    return true;
+  };
   for (const fp of Object.keys(FRAME_PARTS).sort()) {
     if (fp === 'frame_middenpoot') continue;
     const ex = FRAME_PARTS[fp], nm = fp.replace('frame_', 'boven_');
     if (fp === 'frame_middenligger') { P.push({ name: nm, part: fp, spec: { x: xb(hl), y: yb(hwu, ycu), z: [[20.3, Hu - 4.3], [24.3, Hu - 0.3]], _ex: [0, 0, 60] }, layer: 'Bovenbed' }); continue; }
-    if (fp.startsWith('frame_hoek_') && tall.includes(fp.slice('frame_hoek_'.length))) continue;
-    P.push({ name: nm, part: fp, spec: { x: xb(hl), y: yb(hwu, ycu), z: fp.startsWith('frame_hoek_') ? zup : zrail, _ex: [ex[0], ex[1], 70 + ex[2]] }, layer: 'Bovenbed' });
+    if (fp.startsWith('frame_hoek_')) {
+      if (tall.includes(fp.slice('frame_hoek_'.length))) continue;
+      P.push({ name: nm, part: fp, spec: { x: xb(hl), y: yb(hwu, ycu), z: zup, _ex: [ex[0], ex[1], 70 + ex[2]] }, layer: 'Bovenbed' }); continue;
+    }
+    const rail = fp.slice('frame_ligger_'.length), exv: [number, number, number] = [ex[0], ex[1], 70 + ex[2]];
+    if (rail === 'zij_l' && frontLadder && c.valrand === 'rondom') {
+      const xa = sgnL * (hl - 36.3 - 1 - LADDER_W - 1);
+      let [a, b] = sgnL === 1 ? [-(hl - 36.3), xa] : [xa, hl - 36.3];
+      P.push({ name: nm, part: fp, spec: { x: [[-63.7, a], [63.7, b]], y: yb(hwu, ycu), z: ztall, _ex: exv }, layer: 'Bovenbed' });
+      [a, b] = sgnL === 1 ? [xa, hl - 36.3] : [-(hl - 36.3), xa];
+      P.push({ name: nm + '_laag', part: fp, spec: { x: [[-63.7, a], [63.7, b]], y: yb(hwu, ycu), z: zrail, _ex: [...exv] as [number, number, number] }, layer: 'Bovenbed' });
+      continue;
+    }
+    P.push({ name: nm, part: fp, spec: { x: xb(hl), y: yb(hwu, ycu), z: railTall(rail, 'h') ? ztall : zrail, _ex: exv }, layer: 'Bovenbed' });
+  }
+  for (const k of tall) {
+    const ex = FRAME_PARTS['frame_hoek_' + k], e = k[0], s = k[1];
+    for (const [kant, rail] of [['kop', 'kop_' + e], ['zij', 'zij_' + s]])
+      if (railTall(rail, e)) P.push({ name: `hoek_${k}_beugel_${kant}`, part: `hoek_beugel_${kant}_${k}`, spec: { x: xb(hl), y: yb(hwu, ycu), z: [[24, Ptop - 14.4]], _ex: [...ex] as [number, number, number] }, layer: 'Frame' });
   }
   P = P.concat(slats('boven_lat_', Lf, hwu, Hu, ycu, 'Lattenbodem boven', 120));
   if (c.mattress_boven === '01' || c.mattress_boven === '02') P.push(mattress('matras_boven', Wu, L, c.mattress_boven, Lf, Wuf, Hu, ycu, [0, 0, 160]));
-  // valrand tussen de hoeken, vlak met de buitenkant
-  const zg = (): Bp => [[66, Zg - 1.4], [100, Ptop - 5.4]];
-  const xi = hl - 36.3 - 0.5, yBack = ycu - (hwu - 36.3) + 0.5, yFront = mode === 'onder_breder' ? ycu + hwu - 4.45 : ycu + hwu - 36.3 - 0.5;
-  const seg = (a: number, b: number): Bp => [[-70, a + 5.55], [70, b - 5.55]];
-  P.push({ name: 'valrand_kop_h', part: 'paneel_kop_h', spec: { x: [[-100, -hl + 2.4]], y: seg(yBack, yFront), z: zg(), _ex: [-40, 0, 60] }, layer: 'Valrand' });
-  if (ladder !== 'voeteneinde') P.push({ name: 'valrand_kop_v', part: 'paneel_kop_v', spec: { x: [[100, hl - 2.4]], y: seg(yBack, yFront), z: zg(), _ex: [40, 0, 60] }, layer: 'Valrand' });
-  P.push({ name: 'valrand_achter', part: 'valrand_neg', spec: { x: seg(-xi, xi), y: [[-43.7, ycu - (hwu - 36.3) + 2.4]], z: zg(), _ex: [0, -40, 60] }, layer: 'Valrand' });
-  if (c.valrand === 'rondom') {
-    const yv: Bp = [[43.7, ycu + hwu - 36.3 - 2.4]], xf = mode === 'onder_breder' ? hl - 4.45 : xi;
-    if (ladder === 'voor_voeteneinde' || ladder === 'voor_hoofdeinde') {
-      const sgn = ladder === 'voor_voeteneinde' ? 1 : -1, xa = sgn * (hl - 36.3 - 1 - LADDER_W - 1);
-      const [a, b] = sgn === 1 ? [-xf, xa] : [xa, xf];
-      P.push({ name: 'valrand_voor', part: 'valrand_pos', spec: { x: seg(a, b), y: yv, z: zg(), _ex: [0, 40, 60] }, layer: 'Valrand' });
-    } else P.push({ name: 'valrand_voor', part: 'valrand_pos', spec: { x: seg(-xf, xf), y: yv, z: zg(), _ex: [0, 40, 60] }, layer: 'Valrand' });
-  }
+  const xi = hl - 36.3 - 0.5, yBack = ycu - (hwu - 36.3) + 0.5;
   // ladder
   const rungZ: number[] = []; for (let z = RUNG; z < Zt - 8; z += RUNG) rungZ.push(z);
   if (ladder === 'voor_voeteneinde' || ladder === 'voor_hoofdeinde') {
@@ -220,10 +234,23 @@ export function layout(cfgIn: Partial<Bedframe04SConfig>): Item[] {
   }
   const zp0 = mode === 'hoogslaper' ? 6 : 40, zp1 = Zt - 14.3 - 1, zpl = (): Bp => [[2, zp0 + 2], [98, zp1 - 2]];
   const ybFront = mode === 'onder_breder' ? ycu + hwu - 9.5 : ycu + hwu - 36.3 - 0.5;
-  if (c.panel_back) P.push({ name: 'paneel_achter', part: 'plaat_xz', spec: { x: [[-48, -xi + 2], [48, xi - 2]], y: [[0, ycu - hwu]], z: zpl(), _ex: [0, -50, 0] }, layer: 'Panelen' });
+  const beugels = (pname: string, kant: string, corners: string[], ex: [number, number, number]) => {
+    for (const k of corners) {
+      if (!tall.includes(k)) continue;
+      for (const [pos, z0] of [['onder', zp0 + 2], ['boven', zp1 - 2 - 14.3]] as const)
+        P.push({ name: `${pname}_beugel_${k}_${pos}`, part: `hoek_beugel_${kant}_${k}`, spec: { x: xb(hl), y: yb(hwu, ycu), z: [[24.1, z0]], _ex: [...ex] as [number, number, number] }, layer: 'Panelen' });
+    }
+  };
+  if (c.panel_back) {
+    P.push({ name: 'paneel_achter', part: 'plaat_xz', spec: { x: [[-48, -xi + 2], [48, xi - 2]], y: [[0, ycu - hwu]], z: zpl(), _ex: [0, -50, 0] }, layer: 'Panelen' });
+    beugels('paneel_achter', 'zij', ['hr', 'vr'], [0, -50, 0]);
+  }
   for (const [key, e, sx] of [['panel_head', 'h', -1], ['panel_foot', 'v', 1]] as const)
-    if (c[key]) P.push({ name: 'paneel_' + (e === 'h' ? 'hoofd' : 'voet'), part: 'plaat_yz', spec: { x: [[0, sx < 0 ? -hl : hl - 0.3]],
-      y: [[-48, yBack + 2], [48, ybFront - 2]], z: zpl(), _ex: [sx * 50, 0, 0] }, layer: 'Panelen' });
+    if (c[key]) {
+      const pn = 'paneel_' + (e === 'h' ? 'hoofd' : 'voet');
+      P.push({ name: pn, part: 'plaat_yz', spec: { x: [[0, sx < 0 ? -hl : hl - 0.3]], y: [[-48, yBack + 2], [48, ybFront - 2]], z: zpl(), _ex: [sx * 50, 0, 0] }, layer: 'Panelen' });
+      beugels(pn, 'kop', [e + 'l', e + 'r'], [sx * 50, 0, 0]);
+    }
   if (mode === 'hoogslaper' && c.bureau)
     P.push({ name: 'bureau', part: 'bureau_blad', spec: { x: [[-48, -(hl - 1) + 2], [48, hl - 1 - 2]], y: [[1, ycu - hwu + 1], [59, ycu - hwu + DESK_D - 1]],
       z: [[0, DESK_Z - 3]], _ex: [0, 40, 0] }, layer: 'Bureau' });
