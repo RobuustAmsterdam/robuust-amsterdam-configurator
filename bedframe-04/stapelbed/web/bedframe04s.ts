@@ -73,6 +73,7 @@ const ENTRY: Record<string, NonNullable<Spec['entry']>> = { Staanders: 'drop', B
 export function stageOf(name: string, layer: LayerS): [number, NonNullable<Spec['entry']>] {
   if (layer === 'Frame' || layer === 'Lattenbodem' || layer === 'Hoofdbord') {
     if (name.startsWith('lampkap_')) return [13, 'magnet'];
+    if (name.startsWith('hoek_')) return [1, 'build']; // hoge hoek (+ vastgelaste koppelingen)
     return stageOfBase(name, layer);
   }
   let st = STAGES[layer] ?? 5;
@@ -133,14 +134,17 @@ export function layout(cfgIn: Partial<Bedframe04SConfig>): Item[] {
   const Lf = L + FRAME_EXTRA, hl = Lf / 2, Wuf = Wu + FRAME_EXTRA, Wlf = Wl + FRAME_EXTRA, hwu = Wuf / 2, hwl = Wlf / 2;
   const ycu = -(hwl - hwu);
   const Zt = UPPER_TOP[mode], Hu = Zt - 13.4, Ptop = Zt + GUARD, Zg = Zt + 1.5;
-  const ladder = mode === 'onder_breder' ? 'voeteneinde' : c.ladder;
+  let ladder: Bedframe04SConfig['ladder'] = mode === 'onder_breder' ? 'voeteneinde' : c.ladder;
+  // hoge hoeken: dezelfde gezette hoekplaat als de °04-poot, doorlopend tot de bovenkant van de valrand
+  const tall = mode !== 'onder_breder' ? ['hl', 'hr', 'vl', 'vr'] : ['hr', 'vr']; // onder breder: alleen de achterhoeken (muurzijde)
+  if (mode !== 'onder_breder' && ladder === 'voeteneinde' && 2 * hwu - 72.6 < LADDER_W + 2) ladder = 'voor_voeteneinde'; // kopladder past niet tussen de hoeken
   let P: Item[] = [];
   if (mode !== 'hoogslaper') {
     const low = layoutBase({ width: Wl as any, length: L as any, slat_level: c.slat_level, headboard: false, lattenbodem: true, mattress: 'none', lamp: 'none',
       nightstand: c.nightstand, nightstand_left: c.nightstand_left, nightstand_right: c.nightstand_right, drawers: c.drawers === 'side' ? 'side' : 'none',
       drawer_slots: c.drawer_slots });
     const H = SLAT_BASE + 0.6, Hs = H + (c.slat_level === 'hoog' ? SLAT_HIGH : 0);
-    for (const it of low) P.push(strip(it));
+    for (const it of low) { if (it.name.startsWith('frame_hoek_') && tall.includes(it.name.slice('frame_hoek_'.length))) continue; P.push(strip(it)); }
     if (c.mattress_onder === '01' || c.mattress_onder === '02') P.push(mattress('matras_onder', Wl, L, c.mattress_onder, Lf, Wlf, Hs, 0, [0, 0, 95]));
     if (mode === 'onder_breder') {
       if (c.lamp_onder === 'tubelight' || c.lamp_onder === 'moonlight') {
@@ -149,46 +153,47 @@ export function layout(cfgIn: Partial<Bedframe04SConfig>): Item[] {
       }
     } else P = P.concat(lamp('onder_', c.lamp_onder, hl, hwl, 0, H, ['pos', 'neg'], 30));
   }
-  // staanders
-  const zb = mode === 'hoogslaper' ? 0 : 22.2;
-  const zpost: Bp = [[37.6, zb], [55, zb + 17.4], [66, Zg - 1.4], [100, Ptop - 5.4]];
-  for (const [e, sx] of [['h', -1], ['v', 1]] as const)
-    for (const [s, sg] of [['pos', 1], ['neg', -1]] as const) {
-      const spec: Spec = { x: [[sx * 100, sx * hl]], y: yb(hwu, ycu), z: zpost.map(p => [...p] as [number, number]), _ex: [sx * 30, sg * 25, 40] };
-      if (mode === 'onder_breder' && s === 'pos') { spec.x = [[sx * 100, sx * (hl + 8.9)]]; spec.z = [[37.6, 0], [55, 17.4], [66, Zg - 1.4], [100, Ptop - 5.4]]; }
-      P.push({ name: `staander_${e}_${s === 'pos' ? 'l' : 'r'}`, part: `post_${e}_${s}`, spec, layer: 'Staanders' });
-    }
+  for (const k of tall) {
+    const ex = FRAME_PARTS['frame_hoek_' + k];
+    P.push({ name: 'hoek_' + k, part: 'hoek_plaat_' + k, spec: { x: xb(hl), y: yb(hwu, ycu), z: [[5, 5], [12.2, Ptop - 26.2]], _ex: [...ex] as [number, number, number] }, layer: 'Frame' });
+    if (mode !== 'hoogslaper') P.push({ name: `hoek_${k}_koppeling_onder`, part: 'hoek_koppeling_' + k, spec: { x: xb(hl), y: yb(hwu, ycu), z: [[5, 5], [12.2, SLAT_BASE + 0.6 - 12.8]], _ex: [...ex] as [number, number, number] }, layer: 'Frame' });
+    P.push({ name: `hoek_${k}_koppeling_boven`, part: 'hoek_koppeling_' + k, spec: { x: xb(hl), y: yb(hwu, ycu), z: [[24, Zt - 14.4]], _ex: [...ex] as [number, number, number] }, layer: 'Frame' });
+  }
+  // onder breder: voorste hoeken van het bovenbed op slanke staanders buiten de kopplaten van het onderbed
+  const zpost: Bp = [[37.6, 0], [55, 17.4], [66, Zg - 1.4], [100, Ptop - 5.4]];
+  if (mode === 'onder_breder')
+    for (const [e, sx] of [['h', -1], ['v', 1]] as const)
+      P.push({ name: `staander_${e}_l`, part: `post_${e}_pos`, spec: { x: [[sx * 100, sx * (hl + 8.9)]], y: yb(hwu, ycu), z: zpost.map(p => [...p] as [number, number]), _ex: [sx * 30, 25, 40] }, layer: 'Staanders' });
   // bovenbed
   const zup: Bp = [[0, Zt - 14.3 - 0.3], [24, Zt - 14.4], [38.4, Zt]], zrail: Bp = [[24.1, Zt - 14.3], [38.4, Zt]];
   for (const fp of Object.keys(FRAME_PARTS).sort()) {
     if (fp === 'frame_middenpoot') continue;
     const ex = FRAME_PARTS[fp], nm = fp.replace('frame_', 'boven_');
     if (fp === 'frame_middenligger') { P.push({ name: nm, part: fp, spec: { x: xb(hl), y: yb(hwu, ycu), z: [[20.3, Hu - 4.3], [24.3, Hu - 0.3]], _ex: [0, 0, 60] }, layer: 'Bovenbed' }); continue; }
+    if (fp.startsWith('frame_hoek_') && tall.includes(fp.slice('frame_hoek_'.length))) continue;
     P.push({ name: nm, part: fp, spec: { x: xb(hl), y: yb(hwu, ycu), z: fp.startsWith('frame_hoek_') ? zup : zrail, _ex: [ex[0], ex[1], 70 + ex[2]] }, layer: 'Bovenbed' });
   }
   P = P.concat(slats('boven_lat_', Lf, hwu, Hu, ycu, 'Lattenbodem boven', 120));
   if (c.mattress_boven === '01' || c.mattress_boven === '02') P.push(mattress('matras_boven', Wu, L, c.mattress_boven, Lf, Wuf, Hu, ycu, [0, 0, 160]));
-  // valrand
-  const zg = (): Bp => zpost.map(p => [...p] as [number, number]);
-  const end = hl - 4.45;
-  P.push({ name: 'valrand_kop_h', part: 'paneel_kop_h', spec: { x: [[-100, -hl]], y: yb(hwu, ycu), z: zg(), _ex: [-40, 0, 60] }, layer: 'Valrand' });
-  if (ladder === 'voeteneinde') {
-    const yl0 = ycu + hwu - 4.45 - LADDER_W - 2;
-    P.push({ name: 'valrand_kop_v', part: 'paneel_kop_v', spec: { x: [[100, hl]], y: [[-70, ycu - hwu + 4.45 + 5.55], [70, yl0 - 5.55]], z: zg(), _ex: [40, -10, 60] }, layer: 'Valrand' });
-  } else P.push({ name: 'valrand_kop_v', part: 'paneel_kop_v', spec: { x: [[100, hl]], y: yb(hwu, ycu), z: zg(), _ex: [40, 0, 60] }, layer: 'Valrand' });
-  P.push({ name: 'valrand_achter', part: 'valrand_neg', spec: { x: xb(hl), y: [[-43.7, ycu - (hwu - 36.3)]], z: zg(), _ex: [0, -40, 60] }, layer: 'Valrand' });
+  // valrand tussen de hoeken, vlak met de buitenkant
+  const zg = (): Bp => [[66, Zg - 1.4], [100, Ptop - 5.4]];
+  const xi = hl - 36.3 - 0.5, yBack = ycu - (hwu - 36.3) + 0.5, yFront = mode === 'onder_breder' ? ycu + hwu - 4.45 : ycu + hwu - 36.3 - 0.5;
+  const seg = (a: number, b: number): Bp => [[-70, a + 5.55], [70, b - 5.55]];
+  P.push({ name: 'valrand_kop_h', part: 'paneel_kop_h', spec: { x: [[-100, -hl + 2.4]], y: seg(yBack, yFront), z: zg(), _ex: [-40, 0, 60] }, layer: 'Valrand' });
+  if (ladder !== 'voeteneinde') P.push({ name: 'valrand_kop_v', part: 'paneel_kop_v', spec: { x: [[100, hl - 2.4]], y: seg(yBack, yFront), z: zg(), _ex: [40, 0, 60] }, layer: 'Valrand' });
+  P.push({ name: 'valrand_achter', part: 'valrand_neg', spec: { x: seg(-xi, xi), y: [[-43.7, ycu - (hwu - 36.3) + 2.4]], z: zg(), _ex: [0, -40, 60] }, layer: 'Valrand' });
   if (c.valrand === 'rondom') {
-    const yv: Bp = [[43.7, ycu + hwu - 36.3]];
+    const yv: Bp = [[43.7, ycu + hwu - 36.3 - 2.4]], xf = mode === 'onder_breder' ? hl - 4.45 : xi;
     if (ladder === 'voor_voeteneinde' || ladder === 'voor_hoofdeinde') {
-      const sgn = ladder === 'voor_voeteneinde' ? 1 : -1, xa = sgn * (end - 6 - LADDER_W - 1);
-      const [a, b] = sgn === 1 ? [-end, xa] : [xa, end];
-      P.push({ name: 'valrand_voor', part: 'valrand_pos', spec: { x: [[-70, a + 5.55], [70, b - 5.55]], y: yv, z: zg(), _ex: [0, 40, 60] }, layer: 'Valrand' });
-    } else P.push({ name: 'valrand_voor', part: 'valrand_pos', spec: { x: xb(hl), y: yv, z: zg(), _ex: [0, 40, 60] }, layer: 'Valrand' });
+      const sgn = ladder === 'voor_voeteneinde' ? 1 : -1, xa = sgn * (hl - 36.3 - 1 - LADDER_W - 1);
+      const [a, b] = sgn === 1 ? [-xf, xa] : [xa, xf];
+      P.push({ name: 'valrand_voor', part: 'valrand_pos', spec: { x: seg(a, b), y: yv, z: zg(), _ex: [0, 40, 60] }, layer: 'Valrand' });
+    } else P.push({ name: 'valrand_voor', part: 'valrand_pos', spec: { x: seg(-xf, xf), y: yv, z: zg(), _ex: [0, 40, 60] }, layer: 'Valrand' });
   }
   // ladder
   const rungZ: number[] = []; for (let z = RUNG; z < Zt - 8; z += RUNG) rungZ.push(z);
   if (ladder === 'voor_voeteneinde' || ladder === 'voor_hoofdeinde') {
-    const sgn = ladder === 'voor_voeteneinde' ? 1 : -1, xc = sgn * (end - 6 - LADDER_W / 2), yl: Bp = [[80, ycu + hwu]];
+    const sgn = ladder === 'voor_voeteneinde' ? 1 : -1, xc = sgn * (hl - 36.3 - 1 - LADDER_W / 2), yl: Bp = [[80, ycu + hwu]];
     for (const [nm, x0] of [['a', xc - LADDER_W / 2 + 3], ['b', xc + LADDER_W / 2 - 3]] as const) {
       P.push({ name: 'ladder_boom_' + nm, part: 'ladder_boom_x', spec: { x: [[0, x0]], y: yl, z: [[0, 0], [100, Zt]], _ex: [0, 70, 0] }, layer: 'Ladder' });
       P.push({ name: 'ladder_haak_' + nm, part: 'ladder_haak_x', spec: { x: [[0, x0]], y: yl, z: [[100, Zt]], _ex: [0, 70, 0] }, layer: 'Ladder' });
@@ -196,10 +201,10 @@ export function layout(cfgIn: Partial<Bedframe04SConfig>): Item[] {
     rungZ.forEach((zr, i) => P.push({ name: `ladder_sport_${String(i).padStart(2, '0')}`, part: 'ladder_sport_x',
       spec: { x: [[-20, xc - LADDER_W / 2 + 6], [20, xc + LADDER_W / 2 - 6]], y: yl, z: [[0, zr]], _ex: [0, 70, 0] }, layer: 'Ladder' }));
   } else if (ladder === 'voeteneinde') {
-    const yc = ycu + hwu - 4.45 - LADDER_W / 2, xl: Bp = [[100, hl + (mode === 'onder_breder' ? 8.9 : 0)]];
+    const yc = mode === 'onder_breder' ? (ycu - hwu + 36.3 + ycu + hwu - 9.4) / 2 : ycu, xl: Bp = [[100, hl]];
     for (const [nm, y0] of [['a', yc - LADDER_W / 2 + 3], ['b', yc + LADDER_W / 2 - 3]] as const) {
       P.push({ name: 'ladder_boom_' + nm, part: 'ladder_boom_y', spec: { x: xl, y: [[0, y0]], z: [[0, 0], [100, Zt]], _ex: [70, 0, 0] }, layer: 'Ladder' });
-      P.push({ name: 'ladder_haak_' + nm, part: 'ladder_haak_y', spec: { x: [[100, hl]], y: [[0, y0]], z: [[100, Zt]], _ex: [70, 0, 0] }, layer: 'Ladder' });
+      P.push({ name: 'ladder_haak_' + nm, part: 'ladder_haak_y', spec: { x: xl, y: [[0, y0]], z: [[100, Zt]], _ex: [70, 0, 0] }, layer: 'Ladder' });
     }
     rungZ.forEach((zr, i) => P.push({ name: `ladder_sport_${String(i).padStart(2, '0')}`, part: 'ladder_sport_y',
       spec: { x: xl, y: [[-20, yc - LADDER_W / 2 + 6], [20, yc + LADDER_W / 2 - 6]], z: [[0, zr]], _ex: [70, 0, 0] }, layer: 'Ladder' }));
@@ -214,12 +219,13 @@ export function layout(cfgIn: Partial<Bedframe04SConfig>): Item[] {
     }
   }
   const zp0 = mode === 'hoogslaper' ? 6 : 40, zp1 = Zt - 14.3 - 1, zpl = (): Bp => [[2, zp0 + 2], [98, zp1 - 2]];
-  if (c.panel_back) P.push({ name: 'paneel_achter', part: 'plaat_xz', spec: { x: [[-48, -(hl - 9) + 2], [48, hl - 9 - 2]], y: [[0, ycu - hwu - 2.4]], z: zpl(), _ex: [0, -50, 0] }, layer: 'Panelen' });
+  const ybFront = mode === 'onder_breder' ? ycu + hwu - 9.5 : ycu + hwu - 36.3 - 0.5;
+  if (c.panel_back) P.push({ name: 'paneel_achter', part: 'plaat_xz', spec: { x: [[-48, -xi + 2], [48, xi - 2]], y: [[0, ycu - hwu]], z: zpl(), _ex: [0, -50, 0] }, layer: 'Panelen' });
   for (const [key, e, sx] of [['panel_head', 'h', -1], ['panel_foot', 'v', 1]] as const)
-    if (c[key]) P.push({ name: 'paneel_' + (e === 'h' ? 'hoofd' : 'voet'), part: 'plaat_yz', spec: { x: [[0, sx * (hl + 2.1) - (sx > 0 ? 0.3 : 0)]],
-      y: [[-48, ycu - (hwu - 9) + 2], [48, ycu + hwu - 9 - 2]], z: zpl(), _ex: [sx * 50, 0, 0] }, layer: 'Panelen' });
+    if (c[key]) P.push({ name: 'paneel_' + (e === 'h' ? 'hoofd' : 'voet'), part: 'plaat_yz', spec: { x: [[0, sx < 0 ? -hl : hl - 0.3]],
+      y: [[-48, yBack + 2], [48, ybFront - 2]], z: zpl(), _ex: [sx * 50, 0, 0] }, layer: 'Panelen' });
   if (mode === 'hoogslaper' && c.bureau)
-    P.push({ name: 'bureau', part: 'bureau_blad', spec: { x: [[-48, -(hl - 9.5) + 2], [48, hl - 9.5 - 2]], y: [[1, ycu - hwu + 1], [59, ycu - hwu + DESK_D - 1]],
+    P.push({ name: 'bureau', part: 'bureau_blad', spec: { x: [[-48, -(hl - 1) + 2], [48, hl - 1 - 2]], y: [[1, ycu - hwu + 1], [59, ycu - hwu + DESK_D - 1]],
       z: [[0, DESK_Z - 3]], _ex: [0, 40, 0] }, layer: 'Bureau' });
   return finish(P);
 }

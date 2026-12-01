@@ -45,6 +45,19 @@ add('plaat_xz', rr(100, 100, 2.0, 0, 50).extrude(0.3).transform(np.array([[1., 0
 add('plaat_yz', rr(100, 100, 2.0, 0, 50).extrude(0.3).transform(np.array([[0, 0, 1., 0], [1., 0, 0, 0], [0, 1., 0, 0]])))   # x=0..0.3, y, z
 # bureaublad: gezette plaat 3 cm dik, alle randen R1 ; x -50..50, y 0..60, z 0..3
 add('bureau_blad', rounded_box(-50, 50, 0, 60, 0, 3, 1.0))
+# hoekpoot van °04 opgesplitst: plaat (gezette hoek, 3 delen 0-5 / 5-12,2 / 12,2-38,4) en koppeling
+# (vastgelast hoekprofiel = lattensteun + eindbeugels + bouten), zodat de hoek als hoge staander kan doorlopen
+LO = pickle.load(open('lib_orig.pkl', 'rb')); fr = trimesh.Trimesh(*LO['frame'], process=True)
+grp = {}
+for p in fr.split(only_watertight=False):
+    (x0, y0, z0), (x1, y1, z1) = p.bounds; c = p.bounds.mean(0)
+    if abs(c[0]) < 60 or abs(c[1]) < 40: continue
+    if len(p.faces) <= 2: continue                      # losse naaddriehoekjes op z=5 (binnen de plaat)
+    k = ('v' if c[0] > 0 else 'h') + ('l' if c[1] > 0 else 'r')
+    plaat = (x1 - x0) > 30 and (y1 - y0) > 30 and len(p.faces) < 600      # 460 / 48 / 212
+    grp.setdefault(('hoek_plaat_' if plaat else 'hoek_koppeling_') + k, []).append(p)
+for k, ps in sorted(grp.items()):
+    m2 = trimesh.util.concatenate(ps); V2, F2, N2 = weighted_normals.compute(np.asarray(m2.vertices, float), np.asarray(m2.faces)); NEW[k] = (V2, F2, N2)
 for k, (V, F, Nn) in NEW.items():
     print('%-16s %6d' % (k, len(F)), np.round(np.r_[np.min(V, 0), np.max(V, 0)], 2))
 LS = dict(L); NS = dict(N)
