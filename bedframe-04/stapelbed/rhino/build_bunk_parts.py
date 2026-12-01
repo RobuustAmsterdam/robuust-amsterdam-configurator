@@ -63,6 +63,14 @@ for rail in ('zij_l', 'zij_r', 'kop_h', 'kop_v'):      # afgeronde bovenrand van
     Vr, Fr = L['frame_ligger_' + rail]; Vr = np.asarray(Vr, float); top = Vr[:, 2] >= 37.9
     x0, y0 = Vr[top].min(0)[:2]; x1, y1 = Vr[top].max(0)[:2]
     add('zetting_' + rail, rounded_box(x0, x1, y0, y1, 37.9, 38.4, 0.25))
+    # omgezette rand: de bovenrand vouwt ca. 3 cm naar binnen terug (aan de bedzijde van de plaat)
+    cen = (y0 + y1) / 2 if rail.startswith('zij') else (x0 + x1) / 2
+    if rail.startswith('zij'):
+        lo, hi = (y0 - 0.4, y0) if cen > 0 else (y1, y1 + 0.4)
+        add('hem_' + rail, rounded_box(x0, x1, lo, hi, 37.5, 38.4, 0.2))
+    else:
+        lo, hi = (x0 - 0.4, x0) if cen > 0 else (x1, x1 + 0.4)
+        add('hem_' + rail, rounded_box(lo, hi, y0, y1, 37.5, 38.4, 0.2))
 # 3) 2e beugel (zij) voor de voorste voetpost: spiegel van de beugel van de tegenoverliggende hoek (y-symmetrie)
 for k, ps in sorted(grp.items()):
     m2 = trimesh.util.concatenate(ps); V2, F2, N2 = weighted_normals.compute(np.asarray(m2.vertices, float), np.asarray(m2.faces)); NEW[k] = (V2, F2, N2)

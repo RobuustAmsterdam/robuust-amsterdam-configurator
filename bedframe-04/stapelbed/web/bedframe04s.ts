@@ -257,5 +257,7 @@ export function layout(cfgIn: Partial<Bedframe04SConfig>): Item[] {
       z: [[0, DESK_Z - 3]], _ex: [0, 40, 0] }, layer: 'Bureau' });
   for (const q of [...P]) if (q.layer === 'Bovenbed' && q.part.startsWith('frame_ligger_'))
     P.push({ name: q.name + '_zet', part: 'zetting_' + q.part.slice('frame_ligger_'.length), spec: { ...q.spec }, layer: 'Bovenbed' });
+  for (const q of [...P]) if (q.name.endsWith('_zet') && q.spec.z[q.spec.z.length - 1][1] === Ptop)
+    P.push({ name: q.name.replace(/_zet$/, '_hem'), part: 'hem_' + q.part.slice('zetting_'.length), spec: { ...q.spec }, layer: 'Bovenbed' });
   return finish(P);
 }

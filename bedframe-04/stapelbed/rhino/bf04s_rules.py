@@ -247,4 +247,6 @@ def layout(cfg):
     for nm, fp, spec, layer in list(P):
         if layer == 'Bovenbed' and fp.startswith('frame_ligger_'):
             P.append((nm + '_zet', 'zetting_' + fp[len('frame_ligger_'):], dict(spec), 'Bovenbed'))
+            if spec['z'][-1][1] == Ptop:        # hoge valbeveiliging: rand omgevouwen (hem); lage ligger niet (matrasruimte)
+                P.append((nm + '_hem', 'hem_' + fp[len('frame_ligger_'):], dict(spec), 'Bovenbed'))
     return _finish(P)
